@@ -1,0 +1,4 @@
+# Host-side test dependencies (installed into .venv, never into the container).
+# Versions pinned to the set validated on the target host in Phase 2.
+oracledb==3.4.2
+PyYAML==6.0.3

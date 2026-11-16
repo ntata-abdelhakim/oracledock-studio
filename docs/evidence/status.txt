@@ -1,0 +1,14 @@
+﻿OracleDock Studio status
+------------------------
+Container : /oracledock-oracle (running)
+Health    : healthy
+Started   : 2026-11-16T12:56:45.189330231Z
+Image     : container-registry.oracle.com/database/free@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
+Endpoint  : 127.0.0.1:1521/FREEPDB1 (published)
+Volume    : oracledock_oracle_data (/var/lib/docker/volumes/oracledock_oracle_data/_data)
+Disk free : 11.74 GB
+Backups   : 6 dump(s), newest oracledock_demo_20261116T124345Z.dmp (0.7 MB)
+
+Legacy containers (read-only inspection, never modified):
+  oracle-db       exited     exit=143 oom=False
+  funny_mccarthy  exited     exit=137 oom=False

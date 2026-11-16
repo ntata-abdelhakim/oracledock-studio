@@ -1,0 +1,79 @@
+# OracleDock Studio - single-node Oracle AI Database 26ai Free platform.
+#
+# Phase status: deployed and runtime-verified (see docs/ARCHITECTURE.md gates).
+#
+# The image is pinned by digest; never replace it with a floating tag.
+name: oracledock-studio
+
+services:
+  oracle-free:
+    image: container-registry.oracle.com/database/free@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
+    container_name: oracledock-oracle
+    restart: unless-stopped
+    # Five minutes keeps `docker compose stop/restart` from turning a normal
+    # Oracle shutdown into SIGKILL / exit code 137.
+    stop_grace_period: 5m
+    ports:
+      - "${ORACLE_BIND_HOST:-127.0.0.1}:${ORACLE_PORT:-1521}:1521"
+    environment:
+      ORACLE_PWD: "${ORACLE_PWD:?ORACLE_PWD must be set in .env (see .env.example)}"
+      DEMO_SCHEMA_PASSWORD: "${DEMO_SCHEMA_PASSWORD:?DEMO_SCHEMA_PASSWORD must be set in .env (see .env.example)}"
+      ORACLE_CHARACTERSET: "${ORACLE_CHARACTERSET:-AL32UTF8}"
+      DEMO_SCHEMA: "${DEMO_SCHEMA:-ORACLEDOCK_DEMO}"
+      # The WSL2 VM only has ~3.75 GiB; keep SGA/PGA inside a predictable budget
+      # instead of letting automatic sizing overshoot the VM.
+      AUTO_MEM_CALCULATION: "false"
+    volumes:
+      # Persistent database files - the only stateful location.
+      - type: volume
+        source: oracledock_oracle_data
+        target: /opt/oracle/oradata
+      # The image ships a prebuilt database, so the setup hook never fires;
+      # the startup hook runs on every boot. The script skips the SQL modules
+      # once initialized (FORCE_INIT=1 re-applies them).
+      - type: bind
+        source: ./database/init/00_bootstrap.sh
+        target: /opt/oracle/scripts/startup/00_bootstrap.sh
+        read_only: true
+      # Referenced by 00_bootstrap.sh; lives outside the image's script
+      # directories so runUserScripts.sh never executes it directly.
+      - type: bind
+        source: ./database/init/sql
+        target: /opt/oracle/initdb
+        read_only: true
+      # Container-side health probe used by the compose healthcheck below.
+      - type: bind
+        source: ./config/oracle
+        target: /opt/oracle/scripts/healthcheck
+        read_only: true
+      # Operational helpers: backup.sh, restore.sh, healthcheck.sh.
+      - type: bind
+        source: ./database/scripts
+        target: /opt/oracle/scripts/db
+        read_only: true
+      # Data Pump output directory on the host.
+      - type: bind
+        source: ./backups
+        target: /opt/oracle/backups
+    healthcheck:
+      test: ["CMD-SHELL", "bash /opt/oracle/scripts/healthcheck/healthcheck.sh"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      # First database creation takes several minutes on this hardware.
+      start_period: 15m
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 65536
+    networks:
+      - oracledock_net
+
+volumes:
+  oracledock_oracle_data:
+    name: oracledock_oracle_data
+
+networks:
+  oracledock_net:
+    name: oracledock_net
+    driver: bridge

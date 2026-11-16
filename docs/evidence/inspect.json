@@ -1,0 +1,116 @@
+﻿{
+    "Id":  "c1a9c5cc86e04a0ef38e093940e4ef2916d0ac5d4624552557abf027e2f6395d",
+    "Name":  "/oracledock-oracle",
+    "Image":  "container-registry.oracle.com/database/free@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba",
+    "State":  {
+                  "Status":  "running",
+                  "Running":  true,
+                  "Paused":  false,
+                  "Restarting":  false,
+                  "OOMKilled":  false,
+                  "Dead":  false,
+                  "Pid":  8515,
+                  "ExitCode":  0,
+                  "Error":  "",
+                  "StartedAt":  "2026-11-16T12:56:45.189330231Z",
+                  "FinishedAt":  "0001-01-01T00:00:00Z",
+                  "Health":  {
+                                 "Status":  "healthy",
+                                 "FailingStreak":  0,
+                                 "Log":  [
+                                             {
+                                                 "Start":  "2026-11-16T12:59:44.132906128Z",
+                                                 "End":  "2026-11-16T12:59:48.462100366Z",
+                                                 "ExitCode":  1,
+                                                 "Output":  "healthcheck: FREEPDB1 is not READ WRITE\nCDB=READ WRITE\nPDB=MOUNTED\nPROBE=OK\n"
+                                             },
+                                             {
+                                                 "Start":  "2026-11-16T12:59:53.482633171Z",
+                                                 "End":  "2026-11-16T13:00:00.65434601Z",
+                                                 "ExitCode":  0,
+                                                 "Output":  "healthy: CDB and FREEPDB1 are READ WRITE, listener service registered\n"
+                                             },
+                                             {
+                                                 "Start":  "2026-11-16T13:00:30.999511746Z",
+                                                 "End":  "2026-11-16T13:00:34.652281379Z",
+                                                 "ExitCode":  0,
+                                                 "Output":  "healthy: CDB and FREEPDB1 are READ WRITE, listener service registered\n"
+                                             },
+                                             {
+                                                 "Start":  "2026-11-16T13:01:04.676433186Z",
+                                                 "End":  "2026-11-16T13:01:20.047481471Z",
+                                                 "ExitCode":  0,
+                                                 "Output":  "healthy: CDB and FREEPDB1 are READ WRITE, listener service registered\n"
+                                             },
+                                             {
+                                                 "Start":  "2026-11-16T13:01:50.144217455Z",
+                                                 "End":  "2026-11-16T13:01:52.067816375Z",
+                                                 "ExitCode":  0,
+                                                 "Output":  "healthy: CDB and FREEPDB1 are READ WRITE, listener service registered\n"
+                                             }
+                                         ]
+                             }
+              },
+    "Mounts":  [
+                   {
+                       "Type":  "bind",
+                       "Source":  "/run/desktop/mnt/host/c/Users/hp/oracledock-studio/database/init/sql",
+                       "Destination":  "/opt/oracle/initdb",
+                       "Mode":  "ro",
+                       "RW":  false,
+                       "Propagation":  "rprivate"
+                   },
+                   {
+                       "Type":  "bind",
+                       "Source":  "/run/desktop/mnt/host/c/Users/hp/oracledock-studio/config/oracle",
+                       "Destination":  "/opt/oracle/scripts/healthcheck",
+                       "Mode":  "ro",
+                       "RW":  false,
+                       "Propagation":  "rprivate"
+                   },
+                   {
+                       "Type":  "bind",
+                       "Source":  "C:\\Users\\hp\\oracledock-studio\\database\\scripts",
+                       "Destination":  "/opt/oracle/scripts/db",
+                       "Mode":  "ro",
+                       "RW":  false,
+                       "Propagation":  "rprivate"
+                   },
+                   {
+                       "Type":  "bind",
+                       "Source":  "C:\\Users\\hp\\oracledock-studio\\backups",
+                       "Destination":  "/opt/oracle/backups",
+                       "Mode":  "rw",
+                       "RW":  true,
+                       "Propagation":  "rprivate"
+                   },
+                   {
+                       "Type":  "volume",
+                       "Name":  "oracledock_oracle_data",
+                       "Source":  "/var/lib/docker/volumes/oracledock_oracle_data/_data",
+                       "Destination":  "/opt/oracle/oradata",
+                       "Driver":  "local",
+                       "Mode":  "rw",
+                       "RW":  true,
+                       "Propagation":  ""
+                   },
+                   {
+                       "Type":  "bind",
+                       "Source":  "/run/desktop/mnt/host/c/Users/hp/oracledock-studio/database/init/00_bootstrap.sh",
+                       "Destination":  "/opt/oracle/scripts/startup/00_bootstrap.sh",
+                       "Mode":  "ro",
+                       "RW":  false,
+                       "Propagation":  "rprivate"
+                   }
+               ],
+    "Healthcheck":  {
+                        "Test":  [
+                                     "CMD-SHELL",
+                                     "bash /opt/oracle/scripts/healthcheck/healthcheck.sh"
+                                 ],
+                        "Interval":  30000000000,
+                        "Timeout":  15000000000,
+                        "StartPeriod":  900000000000,
+                        "Retries":  5
+                    }
+}

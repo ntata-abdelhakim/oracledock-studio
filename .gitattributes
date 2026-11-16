@@ -1,0 +1,18 @@
+# Shell scripts and SQL are executed inside a Linux container: force LF.
+*.sh            text eol=lf
+*.sql           text eol=lf
+.env.example    text eol=lf
+compose.yaml    text eol=lf
+Makefile        text eol=lf
+
+# PowerShell and Python are consumed on Windows: CRLF is acceptable, but
+# normalise to LF so the repository stays platform-neutral.
+*.ps1           text eol=lf
+*.py            text eol=lf
+*.md            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+
+# Binary artifacts
+*.dmp           binary
+*.zip           binary

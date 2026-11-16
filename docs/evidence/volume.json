@@ -1,0 +1,16 @@
+﻿[
+    {
+        "CreatedAt": "2026-11-15T21:31:40Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.compose.config-hash": "84ef2e967adbb7f38df85e4fa8a9b4dd6066dfced29b3c113d8377af9ffc7482",
+            "com.docker.compose.project": "oracledock-studio",
+            "com.docker.compose.version": "2.40.3",
+            "com.docker.compose.volume": "oracledock_oracle_data"
+        },
+        "Mountpoint": "/var/lib/docker/volumes/oracledock_oracle_data/_data",
+        "Name": "oracledock_oracle_data",
+        "Options": null,
+        "Scope": "local"
+    }
+]
