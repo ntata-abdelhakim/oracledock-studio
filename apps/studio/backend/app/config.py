@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+APP_DIR = PROJECT_ROOT / "apps" / "studio"
+DATA_DIR = APP_DIR / "backend" / "data"
+FRONTEND_DIST = APP_DIR / "frontend" / "dist"
+BACKUPS_DIR = PROJECT_ROOT / "backups"
+SCRIPTS_DIR = PROJECT_ROOT / "scripts"
+ENV_FILE = PROJECT_ROOT / ".env"
+
+
+def load_env(path: Path) -> None:
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env(ENV_FILE)
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = "OracleDock Studio Console"
+    version: str = "1.0.0"
+    host: str = "127.0.0.1"
+    port: int = 8090
+
+    container_name: str = os.environ.get("ORACLEDOCK_CONTAINER", "oracledock-oracle")
+    volume_name: str = os.environ.get("ORACLEDOCK_VOLUME", "oracledock_oracle_data")
+    compose_service: str = os.environ.get("ORACLEDOCK_SERVICE", "oracle-free")
+
+    oracle_host: str = os.environ.get("ORACLE_HOST", "127.0.0.1")
+    oracle_port: int = _int("ORACLE_PORT", 1521)
+    oracle_service: str = os.environ.get("ORACLE_SERVICE", "FREEPDB1")
+    schema: str = os.environ.get("DEMO_SCHEMA", "ORACLEDOCK_DEMO")
+    password: str = field(
+        default_factory=lambda: os.environ.get("DEMO_SCHEMA_PASSWORD", ""),
+        repr=False,
+    )
+
+    data_dir: Path = DATA_DIR
+    backups_dir: Path = BACKUPS_DIR
+    scripts_dir: Path = SCRIPTS_DIR
+    project_root: Path = PROJECT_ROOT
+    frontend_dist: Path = FRONTEND_DIST
+
+    @property
+    def dsn(self) -> str:
+        return f"{self.oracle_host}:{self.oracle_port}/{self.oracle_service}"
+
+
+settings = Settings()
+settings.data_dir.mkdir(parents=True, exist_ok=True)

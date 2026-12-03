@@ -104,7 +104,7 @@ SQL
 # The password is generated in memory only; nothing needs to log in as this
 # schema afterwards, because verification uses SYSDBA.
 # ---------------------------------------------------------------------------
-RANDOM_PWD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+RANDOM_PWD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d '[:space:]')"
 [ -n "$RANDOM_PWD" ] || die "could not generate a password for the target schema"
 
 TMP_SQL="$(mktemp /tmp/oracledock_restore_user.XXXXXX.sql)" || die "cannot create a temporary SQL file"
@@ -149,11 +149,11 @@ TMP_SQL=""
 TMP_PARFILE="$(mktemp /tmp/oracledock_impdp.XXXXXX)" || die "cannot create a temporary parfile"
 chmod 600 "$TMP_PARFILE"
 
-if [ "$REPLACE" -eq 1 ]; then
-  ACTION="replace"
-else
-  ACTION="skip"
-fi
+# Always replace objects in the target schema. On the default path that schema
+# is the separate verification schema, so the live schema is still untouched.
+# Using "skip" here would make repeated restores a no-op and defeat the point
+# of an independent restore proof.
+ACTION="replace"
 
 {
   echo "userid=\"system/${ORACLE_PWD}@//127.0.0.1:1521/${PDB_NAME}\""
@@ -179,7 +179,8 @@ set -e
 grep -q "successfully completed" "$LOG_PATH" || die "import log does not report success"
 
 # ---------------------------------------------------------------------------
-# Verify row and table counts (never prints credentials).
+# Verify every table and build a persistent, machine-readable manifest.
+# No credentials are printed; only row counts and table names.
 # ---------------------------------------------------------------------------
 COUNTS="$("$SQLPLUS" -s -L / as sysdba <<SQL
 SET HEADING OFF FEEDBACK OFF PAGESIZE 0 TRIMSPOOL ON
@@ -191,26 +192,43 @@ DECLARE
   v_dst_rows NUMBER := -1;
   v_src_tabs NUMBER := 0;
   v_dst_tabs NUMBER := 0;
+  v_dst_row  NUMBER := -1;
 BEGIN
   SELECT COUNT(*) INTO v_src_tabs FROM all_tables WHERE owner = '${SOURCE_SCHEMA}';
   SELECT COUNT(*) INTO v_dst_tabs FROM all_tables WHERE owner = '${TARGET_SCHEMA}';
-  IF v_src_tabs > 0 THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ${SOURCE_SCHEMA}.employees' INTO v_src_rows;
-  END IF;
-  IF v_dst_tabs > 0 THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ${TARGET_SCHEMA}.employees' INTO v_dst_rows;
-  END IF;
-  DBMS_OUTPUT.PUT_LINE('SRC_ROWS=' || v_src_rows);
-  DBMS_OUTPUT.PUT_LINE('DST_ROWS=' || v_dst_rows);
   DBMS_OUTPUT.PUT_LINE('SRC_TABLES=' || v_src_tabs);
   DBMS_OUTPUT.PUT_LINE('DST_TABLES=' || v_dst_tabs);
+
+  FOR t IN (SELECT table_name FROM all_tables WHERE owner = '${TARGET_SCHEMA}' ORDER BY table_name) LOOP
+    v_dst_row := -1;
+    BEGIN
+      EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM "${TARGET_SCHEMA}"."' || t.table_name || '"' INTO v_dst_row;
+    EXCEPTION WHEN OTHERS THEN v_dst_row := -1;
+    END;
+    DBMS_OUTPUT.PUT_LINE('TARGET_TABLE=' || t.table_name || '|' || v_dst_row);
+  END LOOP;
+
+  BEGIN
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM "${SOURCE_SCHEMA}"."EMPLOYEES"' INTO v_src_rows;
+  EXCEPTION WHEN OTHERS THEN v_src_rows := -1;
+  END;
+  BEGIN
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM "${TARGET_SCHEMA}"."EMPLOYEES"' INTO v_dst_rows;
+  EXCEPTION WHEN OTHERS THEN v_dst_rows := -1;
+  END;
+  DBMS_OUTPUT.PUT_LINE('SRC_ROWS=' || v_src_rows);
+  DBMS_OUTPUT.PUT_LINE('DST_ROWS=' || v_dst_rows);
 END;
 /
 SQL
 )" || die "verification queries failed"
 
+# sqlplus output is LF-only inside the container; normalise defensively with a
+# bash expansion rather than `tr`, whose escape handling varies by build.
+COUNTS="${COUNTS//$'\r'/}"
+
 value_of() {
-  printf '%s\n' "$COUNTS" | tr -d '\r' | sed -n "s/^$1=//p" | head -n 1 || true
+  printf '%s\n' "$COUNTS" | sed -n "s/^$1=//p" | head -n 1 || true
 }
 SRC_ROWS="$(value_of SRC_ROWS)"
 DST_ROWS="$(value_of DST_ROWS)"
@@ -220,13 +238,146 @@ DST_TABLES="$(value_of DST_TABLES)"
 [ -n "$SRC_ROWS" ] && [ -n "$DST_ROWS" ] && [ -n "$SRC_TABLES" ] && [ -n "$DST_TABLES" ] \
   || die "could not parse verification output"
 
-[ "$DST_TABLES" -ge 5 ] || die "restored schema ${TARGET_SCHEMA} has only ${DST_TABLES} tables"
-if [ "$SRC_ROWS" -ge 0 ] && [ "$DST_ROWS" -ne "$SRC_ROWS" ]; then
-  die "row count mismatch: ${SOURCE_SCHEMA}=${SRC_ROWS}, ${TARGET_SCHEMA}=${DST_ROWS}"
+# Data Pump's import log is the authoritative record of what this dump
+# contained. Comparing against the live source would be wrong: the source may
+# have changed since the snapshot was taken.
+LOG_TEXT="$(< "$LOG_PATH")"
+LOG_TEXT="${LOG_TEXT//$'\r'/}"
+DUMP_COUNTS="$(awk '
+  /^\. \. imported / {
+    n = split($0, q, "\"");
+    if (n < 5) next;
+    table = q[4];
+    value = q[5];
+    gsub(/^[ \t]+/, "", value);
+    gsub(/[ \t]+$/, "", value);
+    m = split(value, parts, /[ \t]+/);
+    if (m >= 2 && parts[m] == "rows") print table "|" parts[m-1];
+  }
+' <<< "$LOG_TEXT")"
+
+declare -A DUMP_ROWS=()
+while IFS='|' read -r tname trows; do
+  [ -n "$tname" ] || continue
+  DUMP_ROWS["$tname"]="$trows"
+done <<EOF
+$DUMP_COUNTS
+EOF
+
+declare -A TARGET_ROWS=()
+while IFS='|' read -r tname trows; do
+  [ -n "$tname" ] || continue
+  TARGET_ROWS["$tname"]="$trows"
+done <<EOF
+$(printf '%s\n' "$COUNTS" | sed -n 's/^TARGET_TABLE=//p')
+EOF
+
+PROOF_TABLES=0
+TOTAL_SRC_ROWS=0
+TOTAL_DST_ROWS=0
+TABLE_JSON=""
+MISSING=""
+MISSING_JSON=""
+MISMATCH=""
+MISMATCH_JSON=""
+while IFS= read -r tname; do
+  [ -n "$tname" ] || continue
+  EXPECTED="${DUMP_ROWS[$tname]}"
+  TARGET_COUNT="${TARGET_ROWS[$tname]:-}"
+  TOTAL_SRC_ROWS=$((TOTAL_SRC_ROWS + EXPECTED))
+  SRC_JSON="$EXPECTED"
+  if [ -n "$TARGET_COUNT" ]; then
+    DST_JSON="$TARGET_COUNT"
+    TOTAL_DST_ROWS=$((TOTAL_DST_ROWS + TARGET_COUNT))
+    if [ "$TARGET_COUNT" -eq "$EXPECTED" ]; then
+      MATCH=true
+    else
+      MATCH=false
+      MISMATCH="${MISMATCH}${MISMATCH:+,}${tname}"
+      MISMATCH_JSON="${MISMATCH_JSON}${MISMATCH_JSON:+,}\"${tname}\""
+    fi
+  else
+    DST_JSON=null
+    MATCH=false
+    MISSING="${MISSING}${MISSING:+,}${tname}"
+    MISSING_JSON="${MISSING_JSON}${MISSING_JSON:+,}\"${tname}\""
+  fi
+  TABLE_JSON="${TABLE_JSON}${TABLE_JSON:+,}{\"name\":\"${tname}\",\"source_rows\":${SRC_JSON},\"target_rows\":${DST_JSON},\"match\":${MATCH}}"
+  if [ "$MATCH" = true ]; then PROOF_TABLES=$((PROOF_TABLES + 1)); fi
+done <<EOF
+$(printf '%s\n' "${!DUMP_ROWS[@]}" | sort)
+EOF
+
+EXTRA=""
+EXTRA_JSON=""
+for tname in $(printf '%s\n' "${!TARGET_ROWS[@]}" | sort); do
+  [ -n "${DUMP_ROWS[$tname]+set}" ] && continue
+  EXTRA="${EXTRA}${EXTRA:+,}${tname}"
+  EXTRA_JSON="${EXTRA_JSON}${EXTRA_JSON:+,}\"${tname}\""
+done
+
+MIN_TABLES="${MIN_RESTORE_TABLES:-5}"
+OK=true
+REASON=""
+if [ "${#DUMP_ROWS[@]}" -eq 0 ]; then
+  OK=false
+  REASON="could not read per-table row counts from ${LOG_NAME}"
 fi
-if [ "$REPLACE" -eq 0 ] && [ "$SRC_ROWS" -lt 0 ]; then
-  echo "restore: source schema ${SOURCE_SCHEMA} is absent; structural verification only" >&2
+if [ "$DST_TABLES" -lt "$MIN_TABLES" ]; then
+  OK=false
+  REASON="${REASON:+$REASON; }restored schema ${TARGET_SCHEMA} has only ${DST_TABLES} tables (minimum ${MIN_TABLES})"
+fi
+if [ "${#DUMP_ROWS[@]}" -gt 0 ] && [ -n "$MISSING" ]; then
+  OK=false
+  REASON="${REASON:+$REASON; }missing tables in ${TARGET_SCHEMA}: ${MISSING}"
+fi
+if [ "${#DUMP_ROWS[@]}" -gt 0 ] && [ -n "$MISMATCH" ]; then
+  OK=false
+  REASON="${REASON:+$REASON; }row count mismatch: ${MISMATCH}"
 fi
 
-echo "RESTORE_OK target=${TARGET_SCHEMA} src_rows=${SRC_ROWS} dst_rows=${DST_ROWS} src_tables=${SRC_TABLES} dst_tables=${DST_TABLES} log=${LOG_PATH}"
+if [ -n "$REASON" ]; then REASON_JSON="\"${REASON}\""; else REASON_JSON=null; fi
+if [ "$REPLACE" -eq 1 ]; then REPLACE_JSON=true; else REPLACE_JSON=false; fi
+if [ "${#DUMP_ROWS[@]}" -gt 0 ] && [ -z "$MISSING" ] && [ -z "$MISMATCH" ]; then
+  ROWS_MATCHED=true
+else
+  ROWS_MATCHED=false
+fi
+VERIFIED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+MANIFEST_PATH="${LOG_PATH%.log}.manifest.json"
+
+cat > "$MANIFEST_PATH" <<JSON
+{
+  "format": "oracledock-restore-manifest/1",
+  "ok": ${OK},
+  "source": "${SOURCE_SCHEMA}",
+  "target": "${TARGET_SCHEMA}",
+  "dump": "${DUMP_BASENAME}",
+  "replace": ${REPLACE_JSON},
+  "verified_at": "${VERIFIED_AT}",
+  "source_tables": ${#DUMP_ROWS[@]},
+  "target_tables": ${DST_TABLES},
+  "verified_tables": ${PROOF_TABLES},
+  "source_rows": ${TOTAL_SRC_ROWS},
+  "target_rows": ${TOTAL_DST_ROWS},
+  "rows_matched": ${ROWS_MATCHED},
+  "missing_tables": [${MISSING_JSON}],
+  "extra_tables": [${EXTRA_JSON}],
+  "row_mismatches": [${MISMATCH_JSON}],
+  "tables": [${TABLE_JSON}],
+  "log": "${LOG_NAME}",
+  "error": ${REASON_JSON}
+}
+JSON
+
+PROOF_LINE="$(< "$MANIFEST_PATH")"
+PROOF_LINE="${PROOF_LINE//$'\r'/}"
+PROOF_LINE="${PROOF_LINE//$'\n'/}"
+echo "RESTORE_PROOF ${PROOF_LINE}"
+
+if [ "$OK" != true ]; then
+  die "restore verification failed: ${REASON:-unknown reason} (manifest ${MANIFEST_PATH})"
+fi
+
+echo "RESTORE_OK target=${TARGET_SCHEMA} src_rows=${SRC_ROWS} dst_rows=${DST_ROWS} src_tables=${SRC_TABLES} dst_tables=${DST_TABLES} log=${LOG_PATH} manifest=${MANIFEST_PATH}"
 exit 0

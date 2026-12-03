@@ -1,0 +1,112 @@
+import type {
+  Acceptance,
+  AuditEvent,
+  DataPage,
+  Dump,
+  Fingerprint,
+  HealthSnapshot,
+  Job,
+  LogPayload,
+  PingResult,
+  QueryHistory,
+  RestoreLog,
+  SettingsInfo,
+  SqlResult,
+  Status,
+  TableDetail,
+  TableInfo,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  const text = await response.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  if (!response.ok) {
+    const detail =
+      body && typeof body === "object" && "detail" in body
+        ? (body as { detail: unknown }).detail
+        : response.statusText;
+    const message = Array.isArray(detail)
+      ? detail.map((item) => (item as { msg?: string }).msg ?? JSON.stringify(item)).join("; ")
+      : String(detail);
+    throw new ApiError(message, response.status);
+  }
+  return body as T;
+}
+
+export const api = {
+  status: () => request<Status>("/status"),
+  health: (force = false) => request<HealthSnapshot>(`/health${force ? "?force=true" : ""}`),
+  fingerprint: (force = false) =>
+    request<Fingerprint>(`/fingerprint${force ? "?force=true" : ""}`),
+  audit: (limit = 20) => request<{ events: AuditEvent[] }>(`/audit?limit=${limit}`),
+  acceptance: () => request<Acceptance>("/acceptance"),
+  schemaTables: () => request<{ tables: TableInfo[] }>("/schema/tables"),
+  schemaTable: (table: string) =>
+    request<TableDetail>(`/schema/tables/${encodeURIComponent(table)}`),
+  data: (table: string, params: { page: number; pageSize: number; orderBy?: string; orderDir?: string }) => {
+    const search = new URLSearchParams({
+      page: String(params.page),
+      page_size: String(params.pageSize),
+      order_dir: params.orderDir ?? "asc",
+    });
+    if (params.orderBy) search.set("order_by", params.orderBy);
+    return request<DataPage>(`/data/${encodeURIComponent(table)}?${search.toString()}`);
+  },
+  runSql: (sql: string, maxRows: number) =>
+    request<SqlResult>("/sql", {
+      method: "POST",
+      body: JSON.stringify({ sql, max_rows: maxRows }),
+    }),
+  history: (limit = 20) => request<{ queries: QueryHistory[] }>(`/sql/history?limit=${limit}`),
+  jobs: (limit = 20) => request<{ jobs: Job[] }>(`/jobs?limit=${limit}`),
+  job: (id: string) => request<{ job: Job }>(`/jobs/${id}`),
+  cancelJob: (id: string) => request<{ job: Job }>(`/jobs/${id}/cancel`, { method: "POST" }),
+  runAction: (action: string, confirm?: string) =>
+    request<{ job: Job }>(`/ops/${action}`, {
+      method: "POST",
+      body: JSON.stringify(confirm ? { confirm } : {}),
+    }),
+  runTests: (mode: "safe" | "full", confirm?: string) =>
+    request<{ job: Job }>("/tests/run", {
+      method: "POST",
+      body: JSON.stringify({ mode, confirm }),
+    }),
+  backups: () => request<{ dumps: Dump[]; restore_logs: RestoreLog[] }>("/backups"),
+  runBackup: () => request<{ job: Job }>("/backups/run", { method: "POST" }),
+  restore: (dump: string | undefined, confirm: string) =>
+    request<{ job: Job }>("/backups/restore", {
+      method: "POST",
+      body: JSON.stringify({ dump, confirm }),
+    }),
+  restoreLog: (name: string, tail = 300) =>
+    request<LogPayload>(`/backups/logs?name=${encodeURIComponent(name)}&tail=${tail}`),
+  logs: (source: string, tail: number, name?: string) => {
+    const search = new URLSearchParams({ source, tail: String(tail) });
+    if (name) search.set("name", name);
+    return request<LogPayload>(`/logs?${search.toString()}`);
+  },
+  settings: () => request<SettingsInfo>("/settings"),
+  testConnection: () =>
+    request<PingResult>("/settings/test-connection", { method: "POST" }),
+};
