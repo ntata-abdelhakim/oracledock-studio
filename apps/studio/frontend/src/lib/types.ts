@@ -61,6 +61,46 @@ export interface AuditEvent {
   action: string;
   status: string;
   detail: string;
+  prev_hash: string | null;
+  hash: string | null;
+  sig?: string | null;
+  key_id?: string | null;
+}
+
+export interface AuditPage {
+  events: AuditEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+  filters: { action: string | null; status: string | null; since: string | null };
+  actions: string[];
+  statuses: string[];
+}
+
+export interface AuditVerification {
+  valid: boolean;
+  checked: number;
+  legacy: number;
+  anchored: boolean;
+  anchor: { seq: number; ts: string; hash: string } | null;
+  chain_head: string | null;
+  broken_at: number | null;
+  reason: string | null;
+  generated_at: string;
+  note: string;
+  chain_valid?: boolean;
+  signed?: number;
+  unsigned?: number;
+  unsigned_after_signed_from?: number;
+  signed_from?: number | null;
+  signatures_valid?: boolean;
+  signing_available?: boolean;
+  signing_error?: string | null;
+  signature_broken_at?: number | null;
+  signature_reason?: string | null;
+  policy_error?: string | null;
+  key_id?: string | null;
+  key_fingerprint?: string | null;
 }
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";

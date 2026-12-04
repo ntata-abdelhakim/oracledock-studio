@@ -29,3 +29,10 @@ desktop.ini
 # Local scratch
 tmp/
 scratch/
+
+# Studio console build artifacts and local state
+apps/studio/frontend/node_modules/
+apps/studio/frontend/dist/
+apps/studio/backend/data/
+.pytest_cache/
+

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Container,
@@ -295,7 +296,9 @@ export function Operations() {
           <Card className="p-4">
             <div className="mb-2.5 flex items-center justify-between">
               <div className="card-title">Audit trail</div>
-              <span className="faint text-[10px]">latest 12</span>
+              <Link to="/audit" className="faint text-[10px] hover:text-[var(--accent)]">
+                View all →
+              </Link>
             </div>
             <div className="space-y-2">
               {(audit.data?.events ?? []).map((event) => (

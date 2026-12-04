@@ -1,6 +1,7 @@
 import type {
   Acceptance,
-  AuditEvent,
+  AuditPage,
+  AuditVerification,
   DataPage,
   Dump,
   Fingerprint,
@@ -59,7 +60,36 @@ export const api = {
   health: (force = false) => request<HealthSnapshot>(`/health${force ? "?force=true" : ""}`),
   fingerprint: (force = false) =>
     request<Fingerprint>(`/fingerprint${force ? "?force=true" : ""}`),
-  audit: (limit = 20) => request<{ events: AuditEvent[] }>(`/audit?limit=${limit}`),
+  audit: (limit = 20) => request<AuditPage>(`/audit?limit=${limit}`),
+  auditQuery: (params: {
+    limit?: number;
+    offset?: number;
+    action?: string;
+    status?: string;
+    since?: string;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) search.set("limit", String(params.limit));
+    if (params.offset !== undefined) search.set("offset", String(params.offset));
+    if (params.action) search.set("action", params.action);
+    if (params.status) search.set("status", params.status);
+    if (params.since) search.set("since", params.since);
+    return request<AuditPage>(`/audit?${search.toString()}`);
+  },
+  auditVerify: () => request<AuditVerification>("/audit/verify"),
+  auditKey: () =>
+    request<{
+      key_id: string;
+      fingerprint: string;
+      algorithm: string;
+      public_pem: string;
+      signed_from: number | null;
+      created_at: string;
+      signing_available: boolean;
+      signing_error: string | null;
+    }>("/audit/key"),
+  auditExportUrl: () => "/api/audit/export",
+
   acceptance: () => request<Acceptance>("/acceptance"),
   schemaTables: () => request<{ tables: TableInfo[] }>("/schema/tables"),
   schemaTable: (table: string) =>

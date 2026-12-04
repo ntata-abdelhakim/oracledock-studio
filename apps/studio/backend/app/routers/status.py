@@ -26,8 +26,38 @@ def get_fingerprint(force: bool = Query(False)) -> dict:
 
 
 @router.get("/audit")
-def get_audit(limit: int = Query(30, ge=1, le=200)) -> dict:
-    return {"events": store.list_audit(limit)}
+def get_audit(
+    limit: int = Query(30, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    action: str | None = Query(None),
+    status: str | None = Query(None),
+    since: str | None = Query(None),
+) -> dict:
+    """Paged audit trail with optional filters. Backward compatible event list."""
+    return store.audit_page(
+        limit=limit, offset=offset, action=action, status=status, since=since
+    )
+
+
+@router.get("/audit/verify")
+def verify_audit() -> dict:
+    """Recompute the tamper-evident audit hash chain and signatures. Read-only."""
+    return store.verify_audit()
+
+
+@router.get("/audit/key")
+def get_audit_key() -> dict:
+    """Return the public Ed25519 key used to sign new audit events."""
+    key = store.audit_key_info()
+    if key is None:
+        raise HTTPException(status_code=404, detail="audit signing key is not initialised")
+    return key
+
+
+@router.get("/audit/export")
+def export_audit() -> dict:
+    """Download a bundle that can be verified offline with tools/verify_audit_bundle.py."""
+    return store.audit_export()
 
 
 @router.get("/acceptance")

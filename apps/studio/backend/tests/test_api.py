@@ -126,3 +126,46 @@ def test_audit_and_history_are_limited(client: TestClient) -> None:
     history = client.get("/api/sql/history", params={"limit": 5})
     assert history.status_code == 200
     assert len(history.json()["queries"]) <= 5
+
+
+def test_audit_endpoint_filters_and_reports_chain_state(client: TestClient) -> None:
+    page = client.get("/api/audit", params={"limit": 3, "offset": 0})
+    assert page.status_code == 200
+    body = page.json()
+    assert len(body["events"]) <= 3
+    assert isinstance(body["total"], int)
+    assert isinstance(body["actions"], list)
+    assert isinstance(body["statuses"], list)
+
+    unfiltered = client.get("/api/audit", params={"limit": 1}).json()
+    if unfiltered["actions"]:
+        action = unfiltered["actions"][0]
+        filtered = client.get("/api/audit", params={"action": action, "limit": 5})
+        assert filtered.status_code == 200
+        assert all(event["action"] == action for event in filtered.json()["events"])
+
+    proof = client.get("/api/audit/verify")
+    assert proof.status_code == 200
+    state = proof.json()
+    assert state["valid"] is True
+    assert state["chain_valid"] is True
+    assert isinstance(state["checked"], int)
+    assert isinstance(state["legacy"], int)
+    assert isinstance(state["signed"], int)
+    assert isinstance(state["unsigned"], int)
+    assert "chain_head" in state
+    assert "key_id" in state
+
+    key = client.get("/api/audit/key")
+    assert key.status_code == 200
+    key_body = key.json()
+    assert key_body["algorithm"] == "Ed25519"
+    assert "BEGIN PUBLIC KEY" in key_body["public_pem"]
+    assert "PRIVATE KEY" not in str(key_body)
+
+    bundle = client.get("/api/audit/export")
+    assert bundle.status_code == 200
+    payload = bundle.json()
+    assert payload["format"] == "oracledock-audit-bundle"
+    assert payload["key"]["key_id"] == key_body["key_id"]
+    assert isinstance(payload["events"], list)

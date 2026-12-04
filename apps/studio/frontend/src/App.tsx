@@ -5,6 +5,7 @@ import { Schema } from "./pages/Schema";
 import { DataBrowser } from "./pages/DataBrowser";
 import { Workbench } from "./pages/Workbench";
 import { Operations } from "./pages/Operations";
+import { Audit } from "./pages/Audit";
 import { Backups } from "./pages/Backups";
 import { Tests } from "./pages/Tests";
 import { Logs } from "./pages/Logs";
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="data" element={<DataBrowser />} />
         <Route path="sql" element={<Workbench />} />
         <Route path="operations" element={<Operations />} />
+        <Route path="audit" element={<Audit />} />
         <Route path="backups" element={<Backups />} />
         <Route path="tests" element={<Tests />} />
         <Route path="logs" element={<Logs />} />

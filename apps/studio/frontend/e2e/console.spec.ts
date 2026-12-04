@@ -156,6 +156,62 @@ test("restore log opens with per-table proof", async ({ page, request }) => {
   await expect(dialog.getByText(/tables .* rows|tables imported/)).toBeVisible();
 });
 
+test("audit trail verifies the hash chain and filters events", async ({ page, request }) => {
+  const response = await request.get("/api/audit/verify", { timeout: 60_000 });
+  expect(response.ok()).toBeTruthy();
+  const state = await response.json();
+  expect(state.valid).toBe(true);
+  expect(state.checked).toBeGreaterThan(0);
+
+  await page.goto("/audit");
+  await expect(page.getByRole("heading", { name: "Audit trail" })).toBeVisible();
+  await expect(page.getByText("Audit chain verified")).toBeVisible();
+  await expect(page.getByText(/chained events recomputed/)).toBeVisible();
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+
+  const actionSelect = page.getByLabel("Filter by action");
+  test.skip((await actionSelect.locator("option").count()) <= 1, "no audit actions yet");
+  const value = await actionSelect.locator("option").nth(1).getAttribute("value");
+  await actionSelect.selectOption(value as string);
+  await expect(page.getByText(/\d+ matching events/)).toBeVisible();
+  expect(await page.locator("tbody tr").count()).toBeGreaterThan(0);
+
+  await page.locator("tbody tr").first().click();
+  const dialog = page.getByRole("dialog", { name: "Audit event" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Stored hash")).toBeVisible();
+});
+
+test("audit signatures and offline bundle are verifiable", async ({ page, request }) => {
+  const keyResponse = await request.get("/api/audit/key", { timeout: 60_000 });
+  expect(keyResponse.ok()).toBeTruthy();
+  const key = await keyResponse.json();
+  expect(key.algorithm).toBe("Ed25519");
+  expect(key.key_id).toBeTruthy();
+  expect(key.public_pem).toContain("BEGIN PUBLIC KEY");
+
+  const bundleResponse = await request.get("/api/audit/export", { timeout: 60_000 });
+  expect(bundleResponse.ok()).toBeTruthy();
+  const bundle = await bundleResponse.json();
+  expect(bundle.format).toBe("oracledock-audit-bundle");
+  expect(bundle.key.key_id).toBe(key.key_id);
+  expect(Array.isArray(bundle.events)).toBeTruthy();
+  expect(JSON.stringify(bundle)).not.toContain("PRIVATE KEY");
+
+  await page.goto("/audit");
+  await expect(page.getByText("Signing key (Ed25519)")).toBeVisible();
+  await expect(page.getByText("signatures valid", { exact: true })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export bundle" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^oracledock-audit-bundle-.*\.json$/);
+
+  await page.locator("tbody tr").first().click();
+  const dialog = page.getByRole("dialog", { name: "Audit event" });
+  await expect(dialog.getByText("Signature · Ed25519")).toBeVisible();
+});
+
 test("settings connection probe succeeds", async ({ page }) => {
   await page.goto("/settings");
   const responsePromise = page.waitForResponse(

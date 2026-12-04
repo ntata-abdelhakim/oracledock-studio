@@ -12,6 +12,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  ShieldCheck,
   Sun,
   Table2,
   TerminalSquare,
@@ -42,6 +43,7 @@ const NAV = [
     group: "Operate",
     items: [
       { to: "/operations", label: "Operations", icon: Gauge },
+      { to: "/audit", label: "Audit Trail", icon: ShieldCheck },
       { to: "/backups", label: "Backups & Restore", icon: Archive },
       { to: "/tests", label: "Test Center", icon: ClipboardCheck },
       { to: "/logs", label: "Logs", icon: ScrollText },
@@ -59,6 +61,7 @@ const TITLES: Record<string, string> = {
   "/data": "Data browser",
   "/sql": "SQL workbench",
   "/operations": "Operations center",
+  "/audit": "Audit trail",
   "/backups": "Backups & recovery",
   "/tests": "Test center",
   "/logs": "Logs",

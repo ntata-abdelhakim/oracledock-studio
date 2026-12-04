@@ -18,6 +18,7 @@ from app.routers import status as status_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     store.init_db()
+    store.add_audit("server.start", "succeeded", f"console v{settings.version}")
     jobs.manager.start()
     try:
         yield
