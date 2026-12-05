@@ -185,7 +185,7 @@ sidecar still verifies. The original single interval row migrated to a
 
 | Run | Command | Result |
 |---|---|---|
-| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 99 passed |
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 104 passed |
 | Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
 | Schedule/retention browser check | `npx playwright test -g "backup schedules"` | 1 passed; enable/pause, preview dialog, no dump mutation |
 | Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
@@ -197,12 +197,15 @@ sidecar still verifies. The original single interval row migrated to a
 
 `test_backup_schedule.py` covers schedule persistence and validation for all
 three rule kinds (interval, daily, weekly), next-occurrence computation,
-catch-up `run`/`skip` policies, skip-next, cross-process lock exclusivity and
-foreign-lock respect, a second due schedule waiting while busy, verified-only
-deletion, refusal to delete the last verified dump, checksum-mismatch
-protection, scheduler firing and next-run advance, reconciliation after a
-failed backup, verified auto-prune and run-now overlap/cadence behaviour. API
-tests cover schedule CRUD, duplicate-name 409, unknown-id 404, range
+catch-up `run`/`skip` policies, skip-next, restart adoption of an in-flight
+scheduled job by a fresh scheduler, auto-prune after a manual run-now,
+cross-process lock exclusivity — including a test that spawns a real second
+OS process against the same SQLite file — a second due schedule waiting while
+busy, verified-only deletion, refusal to delete the last verified dump,
+checksum-mismatch protection, scheduler firing and next-run advance,
+reconciliation after a failed backup, verified auto-prune and run-now
+overlap/cadence behaviour. API tests cover schedule CRUD, duplicate-name 409,
+run-now-while-busy and retention-apply-while-busy 409s, unknown-id 404, range
 validation, preview and confirmed `PRUNE` apply. The browser test enables and
 pauses a schedule and opens the read-only preview without applying it; live
 retention apply was deliberately not executed so the archive evidence stays

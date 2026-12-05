@@ -423,6 +423,126 @@ def test_run_now_refuses_when_a_job_is_active(isolated) -> None:
         runner.run_now(schedule["id"])
 
 
+def test_scheduler_adopts_in_flight_job_after_restart(
+    isolated, monkeypatch
+) -> None:
+    """A fresh scheduler (post-restart state) adopts a queued scheduled run."""
+    schedule = _make_schedule(interval_hours=2)
+    _enable(schedule)
+
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+
+    first = scheduler.BackupScheduler()
+    fired = first.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert fired["action"] == "fired"
+    job_id = fired["job_id"]
+    first.stop()  # clean shutdown releases the scheduler lock
+
+    # A new BackupScheduler has empty pending state, like a restarted console.
+    restarted = scheduler.BackupScheduler()
+    adopted = restarted.tick(now=datetime(2026, 12, 4, 12, 1, tzinfo=timezone.utc))
+    assert adopted["action"] == "idle"
+    assert restarted._pending == {job_id: schedule["id"]}
+
+    # When the job finishes, the restarted scheduler reconciles last-run state.
+    store.update_job(
+        job_id,
+        status="succeeded",
+        result={"summary": "Backup complete"},
+        finished_at=store.now(),
+    )
+    restarted.tick(now=datetime(2026, 12, 4, 12, 2, tzinfo=timezone.utc))
+
+    saved = store.get_backup_schedule(schedule["id"])
+    assert saved["last_status"] == "succeeded"
+    assert restarted._pending == {}
+
+
+def test_run_now_triggers_auto_prune_after_verified_backup(
+    isolated, monkeypatch
+) -> None:
+    _write_dump(isolated, "old.dmp", 50)
+    _write_dump(isolated, "new.dmp", 30)
+    schedule = _make_schedule(retention_keep=1, auto_prune=True)
+    store.update_backup_schedule(
+        schedule["id"], next_run_at="2026-12-10T00:00:00+00:00"
+    )
+
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+
+    runner = scheduler.BackupScheduler()
+    job = runner.run_now(schedule["id"])
+
+    store.update_job(
+        job["id"],
+        status="succeeded",
+        result={"summary": "Backup complete", "dump": {"name": "new.dmp"}},
+        finished_at=store.now(),
+    )
+    runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+
+    saved = store.get_backup_schedule(schedule["id"])
+    assert saved["last_status"] == "succeeded"
+    assert (isolated / "new.dmp").is_file()
+    assert not (isolated / "old.dmp").exists()
+    applied = [
+        event
+        for event in store.list_audit(limit=20)
+        if event["action"] == "backup.retention" and event["status"] == "succeeded"
+    ]
+    assert applied
+
+
+def test_scheduler_lock_contended_across_real_processes(isolated, tmp_path) -> None:
+    """A second OS process holding the SQLite lock blocks this scheduler's tick."""
+    import subprocess
+    import sys
+    import textwrap
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    db_path = tmp_path / "studio.db"
+    script = textwrap.dedent(
+        f"""
+        import sys, time
+        from pathlib import Path
+        sys.path.insert(0, {str(backend_dir)!r})
+        from app import store
+        store.DB_PATH = Path({str(db_path)!r})
+        assert store.acquire_scheduler_lock("other-process", ttl_seconds=60)
+        print("LOCKED", flush=True)
+        time.sleep(3)
+        store.release_scheduler_lock("other-process")
+        """
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    runner = scheduler.BackupScheduler()
+    try:
+        line = proc.stdout.readline().strip() if proc.stdout else ""
+        assert line == "LOCKED", proc.stderr.read() if proc.stderr else ""
+        result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+        assert result["action"] == "locked"
+    finally:
+        proc.wait(timeout=20)
+
+    # Once the other process releases, this scheduler can take the lock again.
+    result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert result["action"] != "locked"
+
+
 def test_run_now_keeps_schedule_cadence(isolated, monkeypatch) -> None:
     schedule = _make_schedule(interval_hours=24)
     store.update_backup_schedule(

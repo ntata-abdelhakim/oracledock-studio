@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import backups, fingerprint, health
+from app import backups, fingerprint, health, store
 from app.main import app
 
 
@@ -289,3 +289,46 @@ def test_retention_api_preview_and_confirmed_apply(
     assert (directory / "new.dmp").is_file()
     assert not (directory / "old.dmp").exists()
 
+
+
+def _busy_backup_job() -> str:
+    job = store.create_job("backup", {"trigger": "test"})
+    store.update_job(job["id"], status="running", started_at=store.now())
+    return job["id"]
+
+
+def _finish_job(job_id: str) -> None:
+    store.update_job(job_id, status="cancelled", finished_at=store.now())
+
+
+def test_schedule_run_now_returns_409_while_backup_busy(client: TestClient) -> None:
+    created = client.post(
+        "/api/backups/schedules",
+        json={
+            "name": "busy-check-schedule",
+            "kind": "interval",
+            "interval_hours": 24,
+            "enabled": False,
+        },
+    )
+    assert created.status_code == 200
+    schedule_id = created.json()["schedule"]["id"]
+    job_id = _busy_backup_job()
+    try:
+        response = client.post(f"/api/backups/schedules/{schedule_id}/run")
+        assert response.status_code == 409
+    finally:
+        _finish_job(job_id)
+        client.delete(f"/api/backups/schedules/{schedule_id}")
+
+
+def test_retention_apply_returns_409_while_backup_busy(client: TestClient) -> None:
+    job_id = _busy_backup_job()
+    try:
+        response = client.post(
+            "/api/backups/retention/apply",
+            json={"keep": 5, "confirm": "PRUNE"},
+        )
+        assert response.status_code == 409
+    finally:
+        _finish_job(job_id)
