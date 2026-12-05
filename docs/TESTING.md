@@ -194,6 +194,7 @@ sidecar still verifies. The original single interval row migrated to a
 | Live retention preview | `POST /api/backups/retention/preview` | keep 5, 7 verified dumps, 2 delete candidates (1.25 MB), 0 protected |
 | Live audit verification | `GET /api/audit/verify` | `valid=true`, `chain_valid=true`, `signatures_valid=true`, 30 checked / 28 signed / 2 legacy |
 | Read-only preflight | `scripts/doctor.ps1` | 12 PASS · 1 WARN · 0 FAIL (disk headroom 2.45 GB, below the 10 GB guard) |
+| Scheduled Task lifecycle | `scripts/schedule-task.ps1 -Action Register/Status/Unregister` | Registered `OracleDockStudio-Console` (AtLogOn, interactive, hidden `studio.ps1 -NoBuild`, 3 restarts); Status reported Ready; task left registered for the operator |
 
 `test_backup_schedule.py` covers schedule persistence and validation for all
 three rule kinds (interval, daily, weekly), next-occurrence computation,

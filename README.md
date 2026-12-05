@@ -87,6 +87,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r apps\studio\backend\requirements.txt
 Push-Location apps\studio\frontend; npm install; npm run build; Pop-Location
 .\scripts\studio.ps1 -Open         # http://127.0.0.1:8090
+.\scripts\schedule-task.ps1 -Action Register   # optional: console+scheduler at logon
 .\scripts\doctor.ps1               # read-only preflight
 .\scripts\e2e.ps1                  # 11 browser checks (console must be running)
 ```

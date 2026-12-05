@@ -946,7 +946,7 @@ def build():
         [
             "Single node — no RAC, Data Guard or failover",
             "No authentication or TLS on the console",
-            "In-process scheduler; no OS service, off-host copies",
+            "In-process scheduler + opt-in logon task; no off-host copies",
             "First-ever image boot is not automated",
             "~1.2 MB JavaScript bundle",
         ],
@@ -964,7 +964,7 @@ def build():
         3.2,
         [
             "Point-in-time recovery tests",
-            "Cron rules, OS service, richer alerts",
+            "Cron rules, boot service, richer alerts",
             "Code-split editor and charts",
             "Auth, TLS and CSRF before exposure",
             "Disposable-volume first-boot test",
@@ -976,7 +976,7 @@ def build():
     put_text(slide, 0.7, 6.42, 11.9, 0.35, "Scope is a feature: it keeps the guarantees auditable.", size=13, color=SOFT, bold=True, align=PP_ALIGN.CENTER)
     notes(
         slide,
-        "The limits are explicit. This is a single-node local platform, not a production cluster. There is no login, only an in-process scheduler (interval/daily/weekly rules, no OS service) and no automated first-boot test. Browser assertions and decision records are now done; the next steps are deeper recovery tests and hardening before any exposure, not pretending the current scope is something else.",
+        "The limits are explicit. This is a single-node local platform, not a production cluster. There is no login, only an in-process scheduler (interval/daily/weekly rules, opt-in logon task, no boot service) and no automated first-boot test. Browser assertions and decision records are now done; the next steps are deeper recovery tests and hardening before any exposure, not pretending the current scope is something else.",
     )
 
     slide = prs.slides.add_slide(prs.slide_layouts[6])

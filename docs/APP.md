@@ -159,6 +159,9 @@ Pop-Location
 .\scripts\studio.ps1 -Open
 ```
 
+`schedule-task.ps1 -Action Register` optionally registers a per-user Windows
+Scheduled Task that relaunches the console hidden at logon so scheduled
+backups survive closing the browser; it runs only while you are logged on.
 `studio.ps1` checks backend imports, installs missing Python packages, rebuilds
 the SPA when `src/` is newer than `dist/`, refuses an occupied port, and starts
 Uvicorn. Parameters:
