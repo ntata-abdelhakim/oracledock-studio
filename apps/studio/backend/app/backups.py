@@ -53,6 +53,78 @@ def disk_guard() -> dict[str, Any]:
     }
 
 
+def trash_dir() -> Path:
+    directory = ensure_dir() / ".trash"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _trash_name(path: Path) -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{stamp}-{path.name}"
+
+
+def _move_to_trash(path: Path) -> Path | None:
+    """Move a file into .trash with a timestamped unique name. Same volume,
+    so this is a rename and needs no extra disk space."""
+    target_dir = trash_dir()
+    name = _trash_name(path)
+    target = target_dir / name
+    counter = 1
+    while target.exists():
+        target = target_dir / f"{name}.{counter}"
+        counter += 1
+    try:
+        shutil.move(str(path), str(target))
+    except OSError:
+        return None
+    return target
+
+
+def _discard_file(path: Path) -> str:
+    """Remove one file: to .trash when enabled, permanently otherwise.
+
+    Returns 'trashed', 'deleted' or 'error'."""
+    if getattr(settings, "backup_trash", True):
+        if _move_to_trash(path) is not None:
+            return "trashed"
+        # Fall through to unlink only if the move genuinely failed and the
+        # file still exists; never unlink a file we already moved.
+        if not path.exists():
+            return "trashed"
+    try:
+        path.unlink()
+        return "deleted"
+    except OSError:
+        return "error"
+
+
+def purge_trash() -> dict[str, Any]:
+    """Permanently remove .trash entries older than the configured TTL."""
+    days = max(1, int(getattr(settings, "backup_trash_days", 7) or 7))
+    directory = trash_dir()
+    cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
+    removed = 0
+    freed = 0
+    for entry in directory.iterdir():
+        try:
+            stat = entry.stat()
+        except OSError:
+            continue
+        if stat.st_mtime > cutoff:
+            continue
+        try:
+            if entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+            freed += stat.st_size
+        except OSError:
+            pass
+    return {"removed": removed, "freed_bytes": freed, "days": days}
+
+
 def ensure_backup_disk_space() -> dict[str, Any]:
     guard = disk_guard()
     if not guard["ok"]:
@@ -446,17 +518,16 @@ def _history_apply(history_keep: int) -> dict[str, Any]:
         except OSError:
             continue
         manifest = _manifest_path(path)
-        try:
-            path.unlink()
-        except OSError as exc:
-            errors.append(f"{path.name}: {exc}")
+        outcome = _discard_file(path)
+        if outcome == "error":
+            errors.append(f"{path.name}: could not remove restore log")
             continue
         deleted_logs.append(path.name)
         freed += stat.st_size
         if manifest.is_file():
             try:
                 freed += manifest.stat().st_size
-                manifest.unlink()
+                _discard_file(manifest)
             except OSError:
                 pass
     jobs_result = store.prune_jobs(history_keep)
@@ -529,7 +600,11 @@ def _safe_backup_child(directory: Path, name: str) -> Path:
 
 
 def retention_apply(keep: int, history_keep: int | None = None) -> dict[str, Any]:
-    """Delete verified dumps beyond the retention count. Never deletes the newest.
+    """Remove verified dumps beyond the retention count. Never deletes the newest.
+
+    Files move to a timestamped `.trash` folder (purged after
+    `backup_trash_days`) unless `ORACLEDOCK_BACKUP_TRASH` disables it, in
+    which case removal is permanent.
 
     The plan is recomputed immediately before deletion, so a dump that appears
     or changes between preview and apply is handled by the same rules. Only
@@ -540,9 +615,11 @@ def retention_apply(keep: int, history_keep: int | None = None) -> dict[str, Any
     """
     preview = retention_preview(keep, history_keep)
     directory = ensure_dir()
+    purge = purge_trash()
     deleted: list[str] = []
     errors: list[str] = []
     freed = 0
+    trashed = 0
     for item in preview["delete"]:
         try:
             path = _safe_backup_child(directory, item["name"])
@@ -552,22 +629,22 @@ def retention_apply(keep: int, history_keep: int | None = None) -> dict[str, Any
         if not path.is_file():
             errors.append(f"{item['name']}: file disappeared before deletion")
             continue
-        # Re-check the sidecar immediately before unlinking.
+        # Re-check the sidecar immediately before removing.
         checksum = _read_sidecar(Path(str(path) + ".sha256"))
         if verify_checksum(path, checksum) is not True:
             errors.append(f"{item['name']}: checksum could not be re-verified")
             continue
-        try:
-            path.unlink()
-        except OSError as exc:
-            errors.append(f"{item['name']}: {exc}")
+        outcome = _discard_file(path)
+        if outcome == "error":
+            errors.append(f"{item['name']}: could not remove dump")
             continue
+        trashed += outcome == "trashed"
         deleted.append(item["name"])
         freed += item["size_bytes"]
         for companion in (Path(str(path) + ".sha256"), path.with_suffix(".log")):
             try:
                 if companion.is_file() and companion.resolve().parent == directory.resolve():
-                    companion.unlink()
+                    _discard_file(companion)
             except OSError:
                 pass
     history_result = None
@@ -580,6 +657,9 @@ def retention_apply(keep: int, history_keep: int | None = None) -> dict[str, Any
         **preview,
         "deleted": deleted,
         "deleted_count": len(deleted),
+        "trashed_count": trashed,
+        "trash_dir": str(trash_dir()) if trashed or purge["removed"] else None,
+        "trash_purged": purge,
         "errors": errors,
         "freed_bytes": freed,
     }

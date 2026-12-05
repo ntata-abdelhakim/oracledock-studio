@@ -70,6 +70,12 @@ class Settings:
     data_dir: Path = DATA_DIR
     backups_dir: Path = BACKUPS_DIR
     backup_min_free_gb: float = _float("ORACLEDOCK_BACKUP_MIN_FREE_GB", 1.0)
+    backup_trash: bool = os.environ.get("ORACLEDOCK_BACKUP_TRASH", "1") not in {
+        "0",
+        "false",
+        "no",
+    }
+    backup_trash_days: int = _int("ORACLEDOCK_BACKUP_TRASH_DAYS", 7)
     scripts_dir: Path = SCRIPTS_DIR
     project_root: Path = PROJECT_ROOT
     frontend_dist: Path = FRONTEND_DIST

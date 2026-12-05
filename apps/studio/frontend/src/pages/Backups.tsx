@@ -326,8 +326,11 @@ export function Backups() {
       queryClient.invalidateQueries({ queryKey: ["backup-schedules"] });
       queryClient.invalidateQueries({ queryKey: ["audit"] });
       const tone = retention.errors.length ? "warn" : "success";
+      const trashed = retention.trashed_count
+        ? ` · ${retention.trashed_count} moved to trash`
+        : "";
       toast.push(
-        `Deleted ${retention.deleted_count} dump(s) · freed ${fmtBytes(retention.freed_bytes)}`,
+        `Deleted ${retention.deleted_count} dump(s)${trashed} · freed ${fmtBytes(retention.freed_bytes)}`,
         tone,
       );
     },

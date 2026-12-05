@@ -281,6 +281,9 @@ export interface RetentionPreview {
 export interface RetentionApply extends Omit<RetentionPreview, "history"> {
   deleted: string[];
   deleted_count: number;
+  trashed_count?: number;
+  trash_dir?: string | null;
+  trash_purged?: { removed: number; freed_bytes: number; days: number };
   errors: string[];
   freed_bytes: number;
   history?: RetentionHistoryResult | null;

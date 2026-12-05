@@ -99,7 +99,10 @@ recorded in the audit table.
   keep their own 500-row cap. A disk guard (`ORACLEDOCK_BACKUP_MIN_FREE_GB`,
   default 1 GB) refuses every backup submission — manual, run-now or
   scheduled — when the backups volume is nearly full, and the schedules
-  endpoint reports current free space.
+  endpoint reports current free space. Retention removals are quarantined:
+  files move to `.trash/` inside the backups directory and are purged only
+  after `ORACLEDOCK_BACKUP_TRASH_DAYS` (default 7); `ORACLEDOCK_BACKUP_TRASH=0`
+  restores permanent deletion.
   Retention deletes only dump files whose `.sha256` sidecar still verifies, only
   inside the configured backups folder, and never the newest verified dump or an
   unverified/read-only/unreadable one. It recomputes the plan immediately before
@@ -127,7 +130,7 @@ recorded in the audit table.
   only the newest rows is detectable only by comparing `chain_head` with an
   external copy. `GET /api/audit/export` returns a signed bundle that
   `tools/verify_audit_bundle.py` verifies offline without the server.
-- **Recorded rationale** — eight [ADRs](decisions/README.md) and the
+- **Recorded rationale** — nine [ADRs](decisions/README.md) and the
   [threat model](THREAT_MODEL.md) state why these boundaries exist and which
   risks remain.
 

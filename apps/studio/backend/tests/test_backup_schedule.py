@@ -209,6 +209,54 @@ def test_retention_rejects_checksum_mismatch(isolated) -> None:
     assert (isolated / "old.dmp").is_file()
 
 
+def test_retention_moves_files_to_trash_then_purges(isolated) -> None:
+    _write_dump(isolated, "old.dmp", 50)
+    _write_dump(isolated, "new.dmp", 30)
+    (isolated / "old.log").write_text("datapump log", encoding="utf-8")
+
+    result = backups.retention_apply(1)
+
+    assert result["deleted"] == ["old.dmp"]
+    assert result["trashed_count"] == 1
+    assert result["trash_dir"] is not None
+    trash = isolated / ".trash"
+    trashed = sorted(path.name for path in trash.iterdir())
+    assert any(name.endswith("-old.dmp") for name in trashed)
+    assert any(name.endswith("-old.dmp.sha256") for name in trashed)
+    assert any(name.endswith("-old.log") for name in trashed)
+    assert not (isolated / "old.dmp").exists()
+    assert (isolated / "new.dmp").is_file()
+
+    # Entries older than the TTL are purged permanently on the next apply.
+    old = time.time() - 10 * 86400
+    for entry in trash.iterdir():
+        os.utime(entry, (old, old))
+    backups.retention_apply(1)
+    assert list(trash.iterdir()) == []
+
+
+def test_retention_trash_disabled_deletes_permanently(isolated, monkeypatch) -> None:
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(
+            backups_dir=isolated,
+            backup_trash=False,
+            backup_trash_days=7,
+        ),
+    )
+    _write_dump(isolated, "old.dmp", 50)
+    _write_dump(isolated, "new.dmp", 30)
+
+    result = backups.retention_apply(1)
+
+    assert result["deleted"] == ["old.dmp"]
+    assert result["trashed_count"] == 0
+    assert not (isolated / ".trash").exists() or list((isolated / ".trash").iterdir()) == []
+    assert not (isolated / "old.dmp").exists()
+    assert not list((isolated / ".trash").glob("*-old.dmp*")) if (isolated / ".trash").exists() else True
+
+
 def _scheduled_job(status: str = "queued", result: dict | None = None) -> dict:
     job = store.create_job("backup", {"trigger": "schedule"})
     store.update_job(
