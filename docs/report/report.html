@@ -450,7 +450,7 @@ hr {
 </div>
 <div class="cover-stats">
 <div><b>19/19</b><small>Runtime tests</small></div>
-<div><b>104</b><small>Backend tests</small></div>
+<div><b>107</b><small>Backend tests</small></div>
 <div><b>17/17</b><small>Browser checks</small></div>
 <div><b>992 s</b><small>Full gate</small></div>
 </div>
@@ -505,11 +505,11 @@ hr {
 <p>OracleDock Studio answers a practical infrastructure question: can a current Oracle database be made reproducible, observable and recoverable on a developer-grade Windows machine without weakening the host or touching pre-existing containers? The delivered system does so with a single, digest-pinned Oracle AI Database 26ai Free container, a named volume, idempotent initialization, container-side health checks, Data Pump backup and a non-destructive restore path. A 19-test runtime gate proves the guarantees against the live database; the complete gate passed in <strong>991.918 seconds</strong> on 16 November 2026.</p>
 <p>The project then adds a second contribution: a <strong>local operations console</strong> that turns the audited PowerShell workflow into a browser application. The console is deliberately not a general database administration tool. It is a narrow, read-mostly operator surface with a SELECT-only SQL workbench, typed confirmation tokens for lifecycle mutations, live job output, backup inventory, evidence-aware test execution and a redacted settings view. The React SPA and FastAPI backend run on the host, bind only to <code>127.0.0.1:8090</code>, and call the same PowerShell wrappers that were already verified. The browser never receives a Docker socket, database password or arbitrary command execution.</p>
 <p>A fifth contribution closes the operational loop: <strong>named backup schedules</strong> with run-now and skip-next overrides plus checksum-gated <strong>dump retention</strong>. Any number of schedules live in SQLite, each with a rule — a fixed interval (1–168 hours), a daily wall-clock time, or a weekly weekday pattern — and its own retention and catch-up policy. A background worker inside the console process evaluates them every 20 seconds, guarded by a cross-process SQLite lock so a second worker cannot double-fire. Due schedules submit the same verified backup job used everywhere else; after a verified dump lands, auto-prune may run. Retention deletes only <code>.dmp</code> files plus their sidecars and matching logs inside the backups directory, recomputes its plan immediately before unlinking, and is blocked while any backup or restore job is queued or running. It remains deliberately narrow: no OS service, no notifications, and no off-host copy.</p>
-<p>A final assurance pass added supporting artefacts: a <strong>17-check Playwright suite</strong> that asserts live browser behaviour without executing lifecycle, backup-apply or restore actions; a read-only <strong><code>doctor.ps1</code> preflight</strong> that checks declaration, persistence, binding, legacy-container boundaries and safety invariants; and <strong>five architecture decision records plus a one-page threat model</strong> that state why the system is built this way and which risks remain. These additions do not replace the 19-test runtime gate; they make its console surface and its boundaries easier to audit. A later pass extended the scheduler into multiple named schedules with interval, daily and weekly rules, per-schedule catch-up policy, run-now/skip-next controls and a cross-process lock; the backend suite grew from 89 to 104 tests.</p>
+<p>A final assurance pass added supporting artefacts: a <strong>17-check Playwright suite</strong> that asserts live browser behaviour without executing lifecycle, backup-apply or restore actions; a read-only <strong><code>doctor.ps1</code> preflight</strong> that checks declaration, persistence, binding, legacy-container boundaries and safety invariants; and <strong>five architecture decision records plus a one-page threat model</strong> that state why the system is built this way and which risks remain. These additions do not replace the 19-test runtime gate; they make its console surface and its boundaries easier to audit. A later pass extended the scheduler into multiple named schedules with interval, daily and weekly rules, per-schedule catch-up policy, run-now/skip-next controls and a cross-process lock; the backend suite grew from 89 to 107 tests.</p>
 <div class="kpi-grid">
 <div class="kpi"><b>19/19</b><small>Platform tests passed</small></div>
 <div class="kpi"><b>12 = 12</b><small>Restore row parity</small></div>
-<div class="kpi"><b>104</b><small>Backend tests passed</small></div>
+<div class="kpi"><b>107</b><small>Backend tests passed</small></div>
 <div class="kpi"><b>17/17</b><small>Browser checks passed</small></div>
 </div>
 
@@ -535,7 +535,7 @@ hr {
 <li><strong>Evidence.</strong> Capture status, test logs, checksums and screenshots so claims can be checked rather than believed.</li>
 </ol>
 <h2>1.2 Delivered artefacts</h2>
-<p>The repository contains the Compose platform, idempotent SQL initialization, container-side health and backup scripts, PowerShell operator wrappers, Python runtime tests, architecture and operations documentation, a FastAPI backend, a React single-page console, 104 backend tests, a 17-check Playwright suite, a read-only preflight script, seven ADRs, a threat model, a production frontend build, twelve screenshots and an evidence folder. The console is served by the same backend process and adds no new network listener beyond <code>127.0.0.1:8090</code>.</p>
+<p>The repository contains the Compose platform, idempotent SQL initialization, container-side health and backup scripts, PowerShell operator wrappers, Python runtime tests, architecture and operations documentation, a FastAPI backend, a React single-page console, 107 backend tests, a 17-check Playwright suite, a read-only preflight script, seven ADRs, a threat model, a production frontend build, twelve screenshots and an evidence folder. The console is served by the same backend process and adds no new network listener beyond <code>127.0.0.1:8090</code>.</p>
 <h2>1.3 Scope and non-goals</h2>
 <p>The system is a <strong>single-node development and demonstration platform</strong>. It is not a production cluster: there is no RAC, Data Guard, PDB isolation strategy for multiple tenants, load balancing, centralized monitoring or role-based access control. The console does include a backup scheduler, but it is deliberately scoped — multiple named schedules with interval, daily and weekly rules evaluated inside the console process, with no OS service or Task Scheduler integration, no notifications and no off-host copy. The console is intentionally not a replacement for SQL Developer, APEX or enterprise monitoring. It is an operator surface for this platform, with a deliberately narrow mutation surface. These boundaries keep the implementation auditable and the test matrix meaningful.</p>
 <div class="section-intro">
@@ -612,7 +612,7 @@ hr {
 <tr>
 <td>R10</td>
 <td>Provide an operator console without weakening R1–R9</td>
-<td>Page-by-page live exercise; 104 backend tests; 17 Playwright checks</td>
+<td>Page-by-page live exercise; 107 backend tests; 17 Playwright checks</td>
 <td>Met</td>
 </tr>
 <tr>
@@ -661,7 +661,7 @@ hr {
 <tr>
 <td>Testability</td>
 <td>Every guarantee has a check</td>
-<td>19 runtime tests, 104 backend tests, 17 browser checks, preflight and static CI</td>
+<td>19 runtime tests, 107 backend tests, 17 browser checks, preflight and static CI</td>
 </tr>
 </tbody>
 </table>
@@ -1082,6 +1082,7 @@ hr {
 <h2>7.4 Scheduled backups and retention</h2>
 <p>Schedules live in SQLite (<code>backup_schedules</code>): <code>name</code>, <code>kind</code>, rule fields, <code>enabled</code>, <code>retention_keep</code> (1–50), <code>auto_prune</code>, <code>catch_up</code>, <code>next_run_at</code> and last-run fields. Three rule kinds are supported: <code>interval</code> (every N hours, 1–168, anchored to the last run), <code>daily</code> (at a <code>run_at</code> wall-clock time in UTC) and <code>weekly</code> (at <code>run_at</code> on selected <code>days_of_week</code>, 0 = Monday). <code>next_occurrence</code> computes the next fire time purely from the rule and <code>next_run_at</code>, so missed windows are evaluated deterministically. A daemon thread inside the backend wakes every 20 seconds, holds a cross-process SQLite lock for its whole tick (so a second console process or worker cannot double-fire), reconciles any in-flight scheduled job — including one adopted after a restart — and submits a normal <code>backup</code> job through the same sequential worker for each due schedule. Scheduled runs share the single job worker, so at most one scheduled backup is in flight; a second due schedule waits for the next tick. Pending job-to-schedule mapping lets the worker attribute each finished run to the schedule that queued it, including runs adopted after a console restart.</p>
 <p>The <code>catch_up</code> policy controls downtime behaviour: <code>run</code> fires the backup as soon as a tick finds the schedule overdue; <code>skip</code> advances <code>next_run_at</code> to the next future occurrence without firing, but only when the schedule is overdue by more than one full period — smaller lateness still fires, so a briefly delayed tick does not silently drop a run. Run-now submits the same backup path immediately without resetting the schedule's cadence, and skip-next recomputes <code>next_run_at</code> past the upcoming occurrence. Duplicate names return 409, unknown fields are rejected, and schedule mutations that would leave an enabled schedule without a computable next run are refused. Schedule CRUD, run-now and skip-next all reject with HTTP 409 while another backup or restore is busy.</p>
+<p>A <strong>disk guard</strong> protects every backup submission path — manual, run-now and scheduled — with a single check inside the job submitter. When free space on the backups volume drops below <code>ORACLEDOCK_BACKUP_MIN_FREE_GB</code> (default 1 GB), submission is refused with a clear error, no job row is created, and a due schedule records one deduplicated <code>blocked</code> audit event per outage instead of spamming the trail; it fires normally on the first tick after space recovers. The guard fails open only when the filesystem cannot be measured at all, and the schedules endpoint reports the current <code>free_gb</code>/<code>min_free_gb</code> so the console can warn before a run is attempted. Retention needs no guard — it only deletes.</p>
 <p>Retention is a separate, explicitly confirmed operation. <code>POST /api/backups/retention/preview</code> returns a read-only plan; <code>apply</code> requires the typed token <code>PRUNE</code>, refuses to run while a job is busy, and only deletes dumps whose <code>.sha256</code> sidecar still verifies — re-checking the checksum immediately before each unlink. Deletion removes the <code>.dmp</code>, its sidecar and its matching <code>.log</code>, nothing else. When <code>auto_prune</code> is enabled, the scheduler applies retention only after a scheduled backup finishes successfully <strong>and</strong> the produced dump verifies. Unverified, read-only or missing dumps are reported as protected, never deleted. The live archive was exercised through preview and a real scheduled run; destructive apply was verified by unit and API tests but deliberately not run against the evidence archive.</p>
 <h2>7.5 SQL safety</h2>
 <p>The workbench accepts one statement, parsed with sqlglot against the Oracle dialect. Only <code>SELECT</code> and set operations are accepted. Data-modifying statements, DDL, PL/SQL blocks, multiple statements, <code>SELECT ... INTO</code>, <code>FOR UPDATE</code> and row-locking constructs are rejected. The text is capped at 20,000 characters and the requested row limit is clamped to 1–1000. The connection itself also runs inside <code>SET TRANSACTION READ ONLY</code>, so a parser bypass would still hit a database-enforced read-only transaction. A query timeout prevents a runaway statement from occupying the pool indefinitely.</p>
@@ -1099,7 +1100,7 @@ hr {
 
 <p>The overview page carries the acceptance story: container health, endpoint, digest, volume, schema size, disk, acceptance checklist and recent audit events. The test center runs six live acceptance checks or the full 19-test gate with a <code>FULL</code> token. The settings page proves configuration without revealing it: passwords are reported as <code>password_configured</code>, environment values are masked, and paths are shown for operator orientation.</p>
 <h2>7.7 Build and verification</h2>
-<p>The frontend builds with <code>tsc &amp;&amp; vite build</code>. The current production bundle is about 1.2 MB of JavaScript, driven by CodeMirror and Recharts; Vite emits a chunk-size warning but the build succeeds. The backend has 104 passing tests covering the SQL guard, the signed audit chain, the backup schedule rules and retention policy, and API smoke contracts, using pytest with a module-scoped FastAPI test client. Headless Chrome was used to exercise all nine pages, not just the API: screenshots were captured after waiting for skeletons and page conditions, and interactive states were verified for query execution and connection testing.</p>
+<p>The frontend builds with <code>tsc &amp;&amp; vite build</code>. The current production bundle is about 1.2 MB of JavaScript, driven by CodeMirror and Recharts; Vite emits a chunk-size warning but the build succeeds. The backend has 107 passing tests covering the SQL guard, the signed audit chain, the backup schedule rules and retention policy, and API smoke contracts, using pytest with a module-scoped FastAPI test client. Headless Chrome was used to exercise all nine pages, not just the API: screenshots were captured after waiting for skeletons and page conditions, and interactive states were verified for query execution and connection testing.</p>
 <p>Those interactions are now captured as an executable Playwright suite using the installed Chrome binary. The suite asserts live status and component health, theme persistence, the <code>Ctrl K</code> palette, schema and data pages, the sample SELECT, <code>DELETE FROM employees</code> rejection with HTTP 400, the typed-token operations guard, backup inventory, the schedule save/pause round trip with a read-only retention preview, the restore proof manifest, audit chain verification with filters, signature and offline-bundle endpoints, the connection probe, the redacted environment fingerprint and mobile layout. It performs no lifecycle, backup-apply or restore action; the Operations test asserts that no <code>POST /api/ops/*</code> request is sent. All 17 checks passed in about two minutes against the running console.</p>
 <div class="section-intro">
 <div class="big">08</div>
@@ -1409,7 +1410,7 @@ docker rm -f oracledock-oracle   # use stop.ps1 instead
 </div>
 
 <h1 id="conclusion">13. Conclusion</h1>
-<p>OracleDock Studio demonstrates that a modern Oracle database can be deployed on a constrained developer host with reproducible configuration, durable state, verified recovery and a usable operator surface. The strongest result is not the list of features; it is the chain of evidence. The image is pinned. The volume is the only persistent mount. A marker survives forced container replacement. A Data Pump export restores into an isolated schema with matching counts. Nineteen runtime tests pass in 991.918 seconds. The console builds, passes 104 backend tests, was exercised page by page against the live database, and now passes 17 browser assertions and a read-only preflight.</p>
+<p>OracleDock Studio demonstrates that a modern Oracle database can be deployed on a constrained developer host with reproducible configuration, durable state, verified recovery and a usable operator surface. The strongest result is not the list of features; it is the chain of evidence. The image is pinned. The volume is the only persistent mount. A marker survives forced container replacement. A Data Pump export restores into an isolated schema with matching counts. Nineteen runtime tests pass in 991.918 seconds. The console builds, passes 107 backend tests, was exercised page by page against the live database, and now passes 17 browser assertions and a read-only preflight.</p>
 <p>The console extends the platform without weakening it. It exposes read models, a SELECT-only workbench, typed lifecycle actions and streamed jobs, while keeping Docker, secrets and destructive primitives out of the browser. Its limits are stated plainly: loopback-only, single-node, an in-process scheduler with interval/daily/weekly rules but no OS service or notifications, no authentication. Six ADRs and a threat model make those choices and their residual risks reviewable rather than implicit. Those limits are appropriate for the project's scope and are the first items to revisit if the platform grows beyond a local demonstration.</p>
 <p>Within that scope, the work is complete: the platform is deployed and verified, the operations surface is delivered and documented, and the remaining artefacts are the report and presentation that communicate the result.</p>
 <h1 id="references">14. References</h1>
@@ -1629,7 +1630,7 @@ docker rm -f oracledock-oracle   # use stop.ps1 instead
 </tr>
 <tr>
 <td><code>apps/studio/backend/</code></td>
-<td>FastAPI app, services, scheduler and 104 pytest tests</td>
+<td>FastAPI app, services, scheduler and 107 pytest tests</td>
 </tr>
 <tr>
 <td><code>apps/studio/frontend/</code></td>
@@ -1662,7 +1663,7 @@ test_marker_survives_force_recreate ... ok
            'src_tables': '5', 'dst_tables': '5',
            'log': '.../restore_oracledock_demo_restore_20261116T125047Z.log'}
 
-Console: 104 passed (SQL guard, audit chain/signatures, schedules, retention, API)
+Console: 107 passed (SQL guard, audit chain/signatures, schedules, retention, API)
 Frontend: tsc &amp;&amp; vite build passed
 Headless UI: nine pages exercised; query 5 rows / 1,920 ms; probe 97 ms
 Browser: 17 passed; no lifecycle, backup-apply or restore action executed

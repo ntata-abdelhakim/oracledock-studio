@@ -332,3 +332,18 @@ def test_retention_apply_returns_409_while_backup_busy(client: TestClient) -> No
         assert response.status_code == 409
     finally:
         _finish_job(job_id)
+
+
+def test_backup_run_returns_400_when_disk_guard_blocks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=directory, backup_min_free_gb=10**9),
+    )
+    response = client.post("/api/backups/run")
+    assert response.status_code == 400
+    assert "Insufficient disk space" in response.json()["detail"]

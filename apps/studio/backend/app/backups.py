@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import re
+import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,37 @@ _CHECKSUM_LOCK = threading.Lock()
 def ensure_dir() -> Path:
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
     return settings.backups_dir
+
+
+def disk_guard() -> dict[str, Any]:
+    """Free-space guard for backup creation on the backups volume.
+
+    Fails open when the filesystem cannot be measured: an unreadable stat
+    must not silently disable backups, and the retention path only deletes.
+    """
+    min_gb = float(getattr(settings, "backup_min_free_gb", 0) or 0)
+    directory = settings.backups_dir
+    probe = directory if directory.exists() else directory.parent
+    try:
+        free_bytes = shutil.disk_usage(str(probe)).free
+    except OSError:
+        return {"ok": True, "free_gb": None, "min_free_gb": min_gb}
+    free_gb = free_bytes / (1024**3)
+    return {
+        "ok": min_gb <= 0 or free_gb >= min_gb,
+        "free_gb": round(free_gb, 2),
+        "min_free_gb": min_gb,
+    }
+
+
+def ensure_backup_disk_space() -> dict[str, Any]:
+    guard = disk_guard()
+    if not guard["ok"]:
+        raise ValueError(
+            f"Insufficient disk space for backup: {guard['free_gb']} GB free, "
+            f"minimum {guard['min_free_gb']:g} GB required"
+        )
+    return guard
 
 
 def sha256_file(path: Path) -> str:

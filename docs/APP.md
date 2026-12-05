@@ -94,7 +94,10 @@ recorded in the audit table.
 - **Bounded backup retention** — named schedules in `backup_schedules` carry
   `kind` (`interval` 1–168 h, `daily` at a UTC time, `weekly` on chosen
   weekdays), `enabled`, `retention_keep` (1–50), `auto_prune` and `catch_up`
-  (`run`/`skip`) in SQLite.
+  (`run`/`skip`) in SQLite. A disk guard (`ORACLEDOCK_BACKUP_MIN_FREE_GB`,
+  default 1 GB) refuses every backup submission — manual, run-now or
+  scheduled — when the backups volume is nearly full, and the schedules
+  endpoint reports current free space.
   Retention deletes only dump files whose `.sha256` sidecar still verifies, only
   inside the configured backups folder, and never the newest verified dump or an
   unverified/read-only/unreadable one. It recomputes the plan immediately before
@@ -230,7 +233,7 @@ A full gallery: `overview.png`, `schema.png`, `data-browser.png`,
 | GET | `/api/backups` | Dumps + restore logs |
 | POST | `/api/backups/run` | Data Pump export |
 | POST | `/api/backups/restore` | Restore dump |
-| GET | `/api/backups/schedules` | Named schedules + scheduler worker state |
+| GET | `/api/backups/schedules` | Named schedules + scheduler worker state + disk guard (`free_gb`/`min_free_gb`) |
 | POST | `/api/backups/schedules` | Create schedule (interval/daily/weekly rule) |
 | PUT | `/api/backups/schedules/{id}` | Update rule, retention, catch-up |
 | DELETE | `/api/backups/schedules/{id}` | Delete schedule |

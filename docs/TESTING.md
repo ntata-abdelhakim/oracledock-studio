@@ -185,7 +185,7 @@ sidecar still verifies. The original single interval row migrated to a
 
 | Run | Command | Result |
 |---|---|---|
-| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 104 passed |
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 107 passed |
 | Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
 | Schedule/retention browser check | `npx playwright test -g "backup schedules"` | 1 passed; enable/pause, preview dialog, no dump mutation |
 | Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
@@ -201,7 +201,9 @@ catch-up `run`/`skip` policies, skip-next, restart adoption of an in-flight
 scheduled job by a fresh scheduler, auto-prune after a manual run-now,
 cross-process lock exclusivity — including a test that spawns a real second
 OS process against the same SQLite file — a second due schedule waiting while
-busy, verified-only deletion, refusal to delete the last verified dump,
+busy, the disk guard blocking submission below the free-space floor with a
+single deduplicated audit event and recovery on the next tick, verified-only
+deletion, refusal to delete the last verified dump,
 checksum-mismatch protection, scheduler firing and next-run advance,
 reconciliation after a failed backup, verified auto-prune and run-now
 overlap/cadence behaviour. API tests cover schedule CRUD, duplicate-name 409,

@@ -40,6 +40,13 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "OracleDock Studio Console"
@@ -62,6 +69,7 @@ class Settings:
 
     data_dir: Path = DATA_DIR
     backups_dir: Path = BACKUPS_DIR
+    backup_min_free_gb: float = _float("ORACLEDOCK_BACKUP_MIN_FREE_GB", 1.0)
     scripts_dir: Path = SCRIPTS_DIR
     project_root: Path = PROJECT_ROOT
     frontend_dist: Path = FRONTEND_DIST

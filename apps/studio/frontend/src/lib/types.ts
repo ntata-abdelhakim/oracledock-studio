@@ -234,6 +234,12 @@ export interface SchedulerState {
   last_error: string | null;
 }
 
+export interface DiskGuard {
+  ok: boolean;
+  free_gb: number | null;
+  min_free_gb: number;
+}
+
 export interface RetentionPreview {
   keep: number;
   directory: string;

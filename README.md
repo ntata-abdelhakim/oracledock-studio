@@ -137,7 +137,7 @@ Console checks (no database changes):
 
 ```powershell
 Push-Location apps\studio\backend
-..\..\..\.venv\Scripts\python.exe -m pytest -q   # 104 passed
+..\..\..\.venv\Scripts\python.exe -m pytest -q   # 107 passed
 Pop-Location
 Push-Location apps\studio\frontend
 npm run build                                    # tsc + vite production build
@@ -147,7 +147,7 @@ Pop-Location
 .\scripts\e2e.ps1                                # 17 Playwright checks; console must be running
 ```
 
-Latest evidence: **104 backend tests**, **17/17 browser checks**, and
+Latest evidence: **107 backend tests**, **17/17 browser checks**, and
 preflight **12 PASS · 1 WARN · 0 FAIL**. The browser suite does not start, stop,
 back up or restore anything.
 

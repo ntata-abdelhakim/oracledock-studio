@@ -183,6 +183,7 @@ def list_backup_schedules() -> dict:
     return {
         "schedules": store.list_backup_schedules(),
         "scheduler": scheduler.manager.status(),
+        "disk": backups.disk_guard(),
     }
 
 

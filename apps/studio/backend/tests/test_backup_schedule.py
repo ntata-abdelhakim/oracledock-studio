@@ -501,6 +501,61 @@ def test_run_now_triggers_auto_prune_after_verified_backup(
     assert applied
 
 
+def test_disk_guard_reports_status_and_blocks_when_low(isolated, monkeypatch) -> None:
+    guard = backups.disk_guard()
+    assert guard["ok"] is True
+    assert guard["free_gb"] is not None and guard["free_gb"] >= 0
+
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=isolated, backup_min_free_gb=10**9),
+    )
+    blocked = backups.disk_guard()
+    assert blocked["ok"] is False
+    with pytest.raises(ValueError, match="Insufficient disk space"):
+        backups.ensure_backup_disk_space()
+
+
+def test_scheduler_disk_guard_blocks_and_audits_once(isolated, monkeypatch) -> None:
+    schedule = _make_schedule(interval_hours=2)
+    _enable(schedule)
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=isolated, backup_min_free_gb=10**9),
+    )
+
+    runner = scheduler.BackupScheduler()
+    first = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert first["action"] == "disk-blocked"
+    assert store.list_jobs(limit=5) == []
+
+    def blocked_events() -> list[dict]:
+        return [
+            event
+            for event in store.list_audit(limit=20)
+            if event["action"] == "backup.schedule" and event["status"] == "blocked"
+        ]
+
+    assert len(blocked_events()) == 1
+    # A repeated tick does not spam the audit trail.
+    runner.tick(now=datetime(2026, 12, 4, 12, 1, tzinfo=timezone.utc))
+    assert len(blocked_events()) == 1
+
+    # Once space is available again the same due schedule fires normally.
+    monkeypatch.setattr(
+        backups, "settings", SimpleNamespace(backups_dir=isolated)
+    )
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+    fired = runner.tick(now=datetime(2026, 12, 4, 12, 2, tzinfo=timezone.utc))
+    assert fired["action"] == "fired"
+
+
 def test_scheduler_lock_contended_across_real_processes(isolated, tmp_path) -> None:
     """A second OS process holding the SQLite lock blocks this scheduler's tick."""
     import subprocess

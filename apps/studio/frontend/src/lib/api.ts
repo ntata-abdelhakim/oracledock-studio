@@ -4,6 +4,7 @@ import type {
   AuditVerification,
   BackupSchedule,
   DataPage,
+  DiskGuard,
   Dump,
   Fingerprint,
   HealthSnapshot,
@@ -129,9 +130,11 @@ export const api = {
     }),
   backups: () => request<{ dumps: Dump[]; restore_logs: RestoreLog[] }>("/backups"),
   backupSchedules: () =>
-    request<{ schedules: BackupSchedule[]; scheduler: SchedulerState }>(
-      "/backups/schedules",
-    ),
+    request<{
+      schedules: BackupSchedule[];
+      scheduler: SchedulerState;
+      disk: DiskGuard;
+    }>("/backups/schedules"),
   createBackupSchedule: (payload: SchedulePayload) =>
     request<{ schedule: BackupSchedule; scheduler: SchedulerState }>(
       "/backups/schedules",

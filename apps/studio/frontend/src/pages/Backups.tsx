@@ -342,6 +342,7 @@ export function Backups() {
   const viewedEntry = restoreLogs.find((entry) => entry.name === viewLog);
   const scheduleList = schedules.data?.schedules ?? [];
   const schedulerState = schedules.data?.scheduler;
+  const diskGuard = schedules.data?.disk;
 
   const describeRule = (schedule: BackupSchedule): string => {
     if (schedule.kind === "daily") return `Daily at ${schedule.run_at ?? "02:00"} UTC`;
@@ -567,6 +568,12 @@ export function Backups() {
           </span>
           {schedulerState?.last_error ? (
             <span className="text-[var(--danger)]">{schedulerState.last_error}</span>
+          ) : null}
+          {diskGuard && !diskGuard.ok ? (
+            <span className="text-[var(--danger)]">
+              low disk: {diskGuard.free_gb ?? "?"} GB free (minimum {diskGuard.min_free_gb} GB);
+              backups are blocked until space is available
+            </span>
           ) : null}
         </div>
 

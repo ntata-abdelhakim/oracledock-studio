@@ -218,6 +218,7 @@ class BackupScheduler:
         self._lock = threading.RLock()
         self._owner = uuid.uuid4().hex[:12]
         self._pending: dict[str, int] = {}  # job_id -> schedule_id
+        self._disk_blocked: set[int] = set()  # schedule ids already audited as blocked
         self._last_error: str | None = None
         self._lock_contended = False
 
@@ -411,6 +412,24 @@ class BackupScheduler:
                         "schedule": schedule["name"],
                         "next_run_at": schedule["next_run_at"],
                     }
+
+                try:
+                    backups.ensure_backup_disk_space()
+                except ValueError as exc:
+                    detail = str(exc)
+                    if schedule["id"] not in self._disk_blocked:
+                        self._disk_blocked.add(schedule["id"])
+                        store.add_audit(
+                            "backup.schedule",
+                            "blocked",
+                            f"{schedule['name']} · {detail}",
+                        )
+                    return {
+                        "action": "disk-blocked",
+                        "schedule": schedule["name"],
+                        "detail": detail,
+                    }
+                self._disk_blocked.discard(schedule["id"])
 
                 job = jobs.manager.submit(
                     "backup",

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app import store
+from app import backups, store
 from app.config import settings
 from app.docker_state import CREATE_NO_WINDOW
 
@@ -234,6 +234,11 @@ class JobManager:
         expected = CONFIRMATIONS.get(kind)
         if expected and str(params.get("confirm", "")) != expected:
             raise JobError(f"Confirmation token {expected} is required for {kind}")
+        if kind == "backup":
+            try:
+                backups.ensure_backup_disk_space()
+            except ValueError as exc:
+                raise JobError(str(exc))
         job = store.create_job(kind, params)
         store.add_audit(f"job.{kind}", "queued", job["id"])
         self._queue.put(job["id"])
