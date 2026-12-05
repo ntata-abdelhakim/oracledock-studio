@@ -1,0 +1,32 @@
+﻿OracleDock Studio - browser acceptance evidence
+Generated : 2026-12-04T23:12:18.9072114+01:00
+Target    : http://127.0.0.1:8090
+Command   : npm run test:e2e (Playwright, installed Chrome)
+Exit code : 0
+
+> frontend@0.0.0 test:e2e
+> playwright test
+
+
+Running 17 tests using 1 worker
+
+  ok  1 e2e\console.spec.ts:6:1 › overview renders live platform state (7.4s)
+  ok  2 e2e\console.spec.ts:19:1 › overview shows read-only component health (7.9s)
+  ok  3 e2e\console.spec.ts:33:1 › theme toggle switches light and dark (5.4s)
+  ok  4 e2e\console.spec.ts:46:1 › Ctrl K opens the command palette and navigates (6.2s)
+  ok  5 e2e\console.spec.ts:57:1 › schema explorer loads real tables and constraints (19.6s)
+  ok  6 e2e\console.spec.ts:68:1 › data browser shows real rows (5.8s)
+  ok  7 e2e\console.spec.ts:75:1 › SQL workbench runs the sample SELECT (6.0s)
+  ok  8 e2e\console.spec.ts:90:1 › SQL guard rejects DELETE before reaching Oracle (7.9s)
+  ok  9 e2e\console.spec.ts:111:1 › operations require a typed token and send no stop request (3.2s)
+  ok 10 e2e\console.spec.ts:131:1 › backups list dumps with checksums (3.1s)
+  ok 11 e2e\console.spec.ts:143:1 › backup schedule and retention preview are safe (7.4s)
+  ok 12 e2e\console.spec.ts:198:1 › restore log opens with per-table proof (3.9s)
+  ok 13 e2e\console.spec.ts:214:1 › audit trail verifies the hash chain and filters events (4.1s)
+  ok 14 e2e\console.spec.ts:240:1 › audit signatures and offline bundle are verifiable (4.2s)
+  ok 15 e2e\console.spec.ts:270:1 › settings connection probe succeeds (3.6s)
+  ok 16 e2e\console.spec.ts:283:1 › settings shows environment fingerprint without secrets (6.0s)
+  ok 17 e2e\console.spec.ts:298:1 › mobile navigation is visible without horizontal overflow (3.2s)
+
+  17 passed (1.9m)
+

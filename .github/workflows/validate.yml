@@ -129,6 +129,38 @@ jobs:
             database/scripts/restore.sh \
             database/scripts/healthcheck.sh
 
+  console:
+    name: studio console
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend dependencies
+        run: python -m pip install -r apps/studio/backend/requirements.txt
+      - name: Byte-compile console backend
+        run: python -m compileall -q app tests
+        working-directory: apps/studio/backend
+      - name: Console unit and API tests
+        run: python -m pytest -q
+        working-directory: apps/studio/backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/studio/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/studio/frontend
+      - name: Type-check and build SPA
+        run: npm run build
+        working-directory: apps/studio/frontend
+      - name: List Playwright browser checks
+        run: npx playwright test --list
+        working-directory: apps/studio/frontend
+
   hygiene:
     name: repository hygiene
     runs-on: ubuntu-latest
@@ -172,16 +204,45 @@ jobs:
               "scripts/start.ps1", "scripts/stop.ps1", "scripts/status.ps1",
               "scripts/logs.ps1", "scripts/test.ps1", "scripts/backup.ps1",
               "scripts/init.ps1", "scripts/restore.ps1", "scripts/_common.ps1",
+              "scripts/recreate.ps1", "scripts/studio.ps1",
+              "scripts/doctor.ps1", "scripts/e2e.ps1",
               "tests/db_helpers.py", "tests/test_database_connection.py",
               "tests/test_initialization.py", "tests/test_persistence.py",
               "tests/test_backup_restore.py",
+              "apps/studio/backend/requirements.txt", "apps/studio/backend/pytest.ini",
+              "apps/studio/backend/tests/test_api.py",
+              "apps/studio/backend/tests/test_sql_guard.py",
+              "apps/studio/frontend/package.json", "apps/studio/frontend/package-lock.json",
+              "apps/studio/frontend/vite.config.ts", "apps/studio/frontend/tsconfig.json",
+              "apps/studio/frontend/playwright.config.ts",
+              "apps/studio/frontend/e2e/console.spec.ts",
+              "docs/THREAT_MODEL.md",
+              "docs/decisions/README.md",
+              "docs/decisions/ADR-001-named-volume-only.md",
+              "docs/decisions/ADR-002-loopback-console.md",
+              "docs/decisions/ADR-003-read-only-sql.md",
+              "docs/decisions/ADR-004-legacy-containers-read-only.md",
+              "docs/decisions/ADR-005-no-destructive-primitives.md",
+              "docs/evidence/e2e.txt", "docs/evidence/doctor.txt",
               "docs/ENVIRONMENT_AUDIT.md", "docs/ARCHITECTURE.md",
               "docs/INSTALLATION.md", "docs/CONFIGURATION.md", "docs/DATABASE.md",
               "docs/BACKUP_RESTORE.md", "docs/TESTING.md", "docs/TROUBLESHOOTING.md",
+              "docs/APP.md", "docs/screenshots/overview.png",
           ]
           for path in required:
               if not pathlib.Path(path).is_file():
                   fail(f"missing required file: {path}")
+
+          e2e = pathlib.Path("apps/studio/frontend/e2e/console.spec.ts").read_text(encoding="utf-8")
+          if "DELETE FROM employees" not in e2e or "/api/ops/" not in e2e:
+              fail("browser suite must cover SQL guard and typed-token path")
+          config = pathlib.Path("apps/studio/frontend/playwright.config.ts").read_text(encoding="utf-8")
+          if "executablePath" not in config:
+              fail("Playwright config must use an installed browser")
+          decisions = pathlib.Path("docs/decisions/README.md").read_text(encoding="utf-8")
+          for adr in sorted(pathlib.Path("docs/decisions").glob("ADR-*.md")):
+              if adr.name not in decisions:
+                  fail(f"ADR not indexed: {adr.name}")
 
           destructive = [
               "compose down -v", "compose down --volumes", "system prune",

@@ -8,6 +8,8 @@
 | `test_initialization.py` | 5 tables, >= 5 PKs / FKs, >= 5 indexes, seed counts, joins, `&` literal, tablespace, manager hierarchy, `PERSISTENCE_LOG` insert | runs | temporary rows only |
 | `test_persistence.py` | `/opt/oracle/oradata` is the named volume; marker survives `--force-recreate`; container ID changes; volume still exists | opt-in | recreates container |
 | `test_backup_restore.py` | export succeeds and is non-empty; import into `_RESTORE` matches source row counts | opt-in | writes dump, adds schema |
+| `apps/studio/frontend/e2e/console.spec.ts` | 17 live browser behaviours, including SQL guard, typed-token dialog, restore proof, backup schedule, retention preview, audit chain and signed bundle export | console running | none |
+| `scripts/doctor.ps1` | Docker, `.env`, Compose, digest, volume, health, loopback, legacy, safety, disk, evidence | any time | none |
 
 Not covered (documented gaps):
 
@@ -16,6 +18,8 @@ Not covered (documented gaps):
 - Password-policy branches in the bootstrap are not exercised by tests.
 - `--replace` restore mode is intentionally not automated (destructive).
 - Legacy containers are not tested.
+- The browser suite covers 17 representative flows in installed Chrome; it is
+  not a cross-browser matrix or an exhaustive page-state machine.
 
 ## Prerequisites
 
@@ -35,6 +39,10 @@ read the admin password (thin mode cannot connect `AS SYSDBA`).
 .\scripts\test.ps1 -IncludePersistence              # + volume proof
 .\scripts\test.ps1 -IncludeBackupRestore            # + Data Pump round trip
 .\scripts\test.ps1 -IncludePersistence -IncludeBackupRestore
+
+# With the console running: no lifecycle, backup or restore actions
+.\scripts\e2e.ps1
+.\scripts\doctor.ps1
 ```
 
 Direct invocation (after exporting `.env` into the environment):
@@ -62,6 +70,138 @@ Captured against the live database on the audited Windows 11 host:
 The full gate was run on a freshly dropped `ORACLEDOCK_DEMO_RESTORE` schema so
 the Data Pump import created every table and inserted every row before
 verification. The captured log is `docs/evidence/tests.txt`.
+
+## Browser and preflight results (2026-11-22)
+
+| Run | Command | Result |
+|---|---|---|
+| Browser checks | `.\scripts\e2e.ps1` | 11 passed in 50.9 s; exit 0; evidence in `docs/evidence/e2e.txt` |
+| Read-only preflight | `.\scripts\doctor.ps1` | 12 PASS · 1 WARN · 0 FAIL (snapshot at the time) |
+
+The browser suite uses the installed Chrome binary through Playwright. It
+asserts live status, theme toggle, command palette, schema and data pages, the
+sample SELECT, rejection of `DELETE FROM employees` with HTTP 400, the typed
+operations token guard, backup checksums, the connection probe and mobile
+layout. The Operations check records requests and asserts that no
+`POST /api/ops/*` is sent. It never runs a lifecycle, backup or restore action.
+
+The preflight checks the same safety contract from the host side: it reads
+`.env` presence and git-ignore status, Compose validity, digest pinning, the
+named volume, container health, loopback binding, legacy-container projection,
+destructive-token scan, disk headroom, backup count, console response and
+browser evidence. It changes nothing and prints no credentials or full
+`docker inspect` payload. Its one warning is 1.89 GB free disk space, below the
+10 GB guard.
+
+## Milestone 2 verification (2026-12-03)
+
+Milestone 2 adds backup integrity verification, per-table restore proof and
+structured job results. Captured on the same live host:
+
+| Run | Command | Result |
+|---|---|---|
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 65 passed in 2.6 s |
+| Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
+| Browser checks | `npm run test:e2e` | 14 passed |
+| Read-only preflight | `scripts/doctor.ps1` | 13 PASS · 0 WARN · 0 FAIL |
+| Live non-destructive restore | `POST /api/backups/restore` | 5/5 tables, 39 rows, `rows_matched=true`, manifest written |
+
+The live restore read row counts from the dump's own Data Pump import log and
+compared them with every table in `ORACLEDOCK_DEMO_RESTORE`. The live
+`ORACLEDOCK_DEMO` schema and the named volume were not modified, and no
+pre-restore backup was created.
+
+The suite also exposed a real defect that is now fixed: the default path used
+`table_exists_action=skip`, so a second restore into the reused verification
+schema imported nothing, and verification compared against the live source,
+which drifts as the console writes `PERSISTENCE_LOG` rows. The script now always
+uses `replace` inside the target schema and compares target counts with the
+dump's recorded counts. The run that failed before the fix is preserved as
+evidence (`row count mismatch: PERSISTENCE_LOG`) and the next run passed.
+
+## Milestone 3 verification (2026-12-03)
+
+Milestone 3 adds a tamper-evident audit trail, chain verification and a dedicated
+Audit page. Captured on the same live host after the M2 runs:
+
+| Run | Command | Result |
+|---|---|---|
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 71 passed |
+| Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
+| Browser checks | `npm run test:e2e` | 15 passed in 1.1 m |
+| Read-only preflight | `scripts/doctor.ps1` | 13 PASS · 0 WARN · 0 FAIL |
+| Live chain verification | `GET /api/audit/verify` | `valid=true`, hashed events present, 29 legacy rows labelled |
+
+`test_audit.py` proves the chain detects an edited event, a removed event and a
+rewritten pruning anchor, and that legacy pre-chain rows are labelled instead of
+reported as tampered. The API test checks filters, totals and the verify
+contract. The Playwright test reads `/api/audit/verify`, opens the Audit page,
+asserts the verified state, narrows the list with a filter and opens an event.
+
+Limits are deliberate: the M3 chain alone is not signed, so write access to the
+local SQLite file could rebuild it, and truncating only the newest events is
+detectable only by comparing `chain_head` with an external export. Retention is
+the newest 500 rows; a startup anchor preserves continuity across pruning.
+
+## Milestone 4-A verification (2026-12-04)
+
+Milestone 4-A signs each new audit event with a local Ed25519 key and adds
+offline bundle verification. The chain, retention and legacy labelling from M3
+are unchanged.
+
+| Run | Command | Result |
+|---|---|---|
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 78 passed |
+| Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
+| Audit browser checks | `npx playwright test -g "audit"` | 2 passed; chain, key, bundle download and event signature |
+| Full browser suite | `npm run test:e2e` | 16 passed in 1.2 m |
+| Read-only preflight | `scripts/doctor.ps1` | 13 PASS · 0 WARN · 0 FAIL |
+| Live verification | `GET /api/audit/verify` | `valid=true`, chain and signatures valid, legacy rows labelled |
+| Live key endpoint | `GET /api/audit/key` | Ed25519 public key and fingerprint returned; no private key |
+| Offline bundle | `GET /api/audit/export` + `tools/verify_audit_bundle.py` | Bundle verified offline (`valid=true`, `signatures_valid=true`) |
+
+`test_audit.py` proves a signed round trip, a tampered hash, a tampered
+signature, a stripped signature or policy, a replaced key file, key loss and
+offline bundle verification. Legacy rows without a hash stay `legacy`; rows
+inserted after `signed_from` must be signed, and signatures without a complete
+signing policy fail closed. The API tests cover the extended verify contract and
+the key/export endpoints. Playwright checks the key and bundle endpoints, the
+signing-key card, bundle download and the event signature detail.
+
+Limits are deliberate: the private key lives beside the SQLite file, so an
+operator with both can rebuild the chain and re-sign it. Deleted newest events
+are still detectable only by comparing `chain_head` with an external copy. If
+the key file is lost, existing signatures remain verifiable from the stored
+public key but new events are unsigned and verification flags the gap.
+
+## Milestone 5 verification (2026-12-04)
+
+Milestone 5 adds a persisted interval schedule, run-now, overlap protection and
+guarded dump retention. Scheduling reuses the existing verified backup job;
+retention only removes `.dmp` files (plus their sidecar and matching log) whose
+SHA-256 sidecar still verifies.
+
+| Run | Command | Result |
+|---|---|---|
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 89 passed |
+| Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
+| Schedule/retention browser check | `npx playwright test -g "backup schedule"` | 1 passed; save/pause, preview dialog, no dump mutation |
+| Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
+| Live manual schedule run | `POST /api/backups/schedule/run` | Job succeeded, produced `oracledock_demo_20261204T160055Z.dmp` (700,416 bytes) with checksum |
+| Live schedule reconciliation | `GET /api/backups/schedule` | `last_status=succeeded`, `last_finished_at` set, `next_run_at` advanced, scheduler running |
+| Live retention preview | `POST /api/backups/retention/preview` | keep 5, 7 verified dumps, 2 delete candidates (1.25 MB), 0 protected |
+| Live audit verification | `GET /api/audit/verify` | `valid=true`, `chain_valid=true`, `signatures_valid=true`, 30 checked / 28 signed / 2 legacy |
+| Read-only preflight | `scripts/doctor.ps1` | 12 PASS · 1 WARN · 0 FAIL (disk headroom 9.66 GB, below the 10 GB guard) |
+
+`test_backup_schedule.py` covers schedule persistence and validation, retention
+preview protection for unverified dumps, deletion of only verified dumps,
+refusal to delete the last verified dump, checksum-mismatch protection,
+scheduler firing and next-run advance, reconciliation after a failed backup,
+verified auto-prune, and run-now overlap rejection. API tests cover the
+schedule round trip, range validation, preview and confirmed `PRUNE` apply.
+The browser test saves and pauses the schedule and opens the read-only preview
+without applying it; live retention apply was deliberately not executed so the
+archive evidence stays intact.
 
 ## Environment variables
 
@@ -116,6 +256,10 @@ $c = (docker inspect oracledock-oracle | ConvertFrom-Json)[0]
 } | ConvertTo-Json -Depth 8 | Out-File docs\evidence\inspect.json -Encoding utf8
 docker volume inspect oracledock_oracle_data | Out-File docs\evidence\volume.json -Encoding utf8
 Get-FileHash .\backups\*.dmp -Algorithm SHA256 | Out-File docs\evidence\checksums.txt -Encoding utf8
+
+# With the console running; both scripts write their own evidence files
+.\scripts\e2e.ps1
+.\scripts\doctor.ps1
 ```
 
 > **Never** write the full `docker inspect` output to a file or issue: the
@@ -136,10 +280,12 @@ no Docker state):
 | `python` | `compileall`, helper import, requirement files |
 | `powershell` | parser errors for every `.ps1` on `windows-latest` |
 | `shell` | `shellcheck -S error` on container scripts |
-| `hygiene` | no tracked `.env`/`.dmp`, no real passwords, LF endings, required files |
+| `console` | backend pytest, frontend build, `npx playwright test --list` |
+| `hygiene` | no tracked `.env`/`.dmp`, no real passwords, LF endings, ADR index, browser-guard checks, required files |
 
-Runtime tests are executed locally against the real database; CI cannot afford
-a 13.8 GB image pull and a 15-minute database creation.
+Runtime tests and browser assertions are executed locally against the live
+platform; CI cannot afford a 13.8 GB image pull, a 15-minute database creation
+or a running console.
 
 ## Adding tests
 

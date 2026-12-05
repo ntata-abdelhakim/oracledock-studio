@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" role="img" aria-label="Entity relationship diagram for the ORACLEDOCK_DEMO schema">
+  <defs>
+    <marker id="one" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="10" markerHeight="10">
+      <path d="M 6 2 L 6 10" stroke="#64748b" stroke-width="1.6"/>
+    </marker>
+    <marker id="many" viewBox="0 0 14 14" refX="12" refY="7" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
+      <path d="M 1 7 L 10 2 M 1 7 L 10 12 M 1 7 L 12 7" stroke="#64748b" stroke-width="1.5" fill="none"/>
+    </marker>
+    <filter id="shadow3" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="9" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      .e-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 1.3px; fill: #8296ab; }
+      .e-name { font-family: Consolas, 'Cascadia Code', monospace; font-size: 13px; font-weight: 700; fill: #e9f0f7; }
+      .e-pk { font-family: Consolas, 'Cascadia Code', monospace; font-size: 10.5px; fill: #ffd0c1; }
+      .e-col { font-family: Consolas, 'Cascadia Code', monospace; font-size: 10.5px; fill: #475569; }
+      .e-col-dim { font-family: Consolas, 'Cascadia Code', monospace; font-size: 10.5px; fill: #94a3b8; }
+      .e-note { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; fill: #64748b; }
+      .e-card { fill: #ffffff; stroke: #e2e8f0; }
+      .e-head { fill: #0b1424; }
+    </style>
+  </defs>
+
+  <text x="24" y="30" font-family="'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#8296ab">SCHEMA ORACLEDOCK_DEMO · 5 TABLES · 40 SEED ROWS</text>
+
+  <g filter="url(#shadow3)">
+    <rect x="24" y="54" width="292" height="192" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="24" y="54" width="292" height="54" rx="10" fill="#0b1424"/>
+    <rect x="24" y="94" width="292" height="14" fill="#0b1424"/>
+    <text x="40" y="76" font-family="Segoe UI, Arial, sans-serif" font-size="10px" font-weight="700" letter-spacing="1.3px" fill="#8296ab">MASTER · 5 ROWS</text>
+    <text x="40" y="97" font-family="Consolas, Cascadia Code, monospace" font-size="13px" font-weight="700" fill="#e9f0f7">DEPARTMENTS</text>
+    <text x="40" y="127" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#ffd0c1">PK  department_id    NUMBER(6)</text>
+    <text x="40" y="145" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     department_name  VARCHAR2(100) UNIQUE</text>
+    <text x="40" y="163" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     location         VARCHAR2(100)</text>
+    <text x="40" y="181" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     created_at       TIMESTAMP WITH TIME ZONE</text>
+    <text x="40" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">Unique name; five seeded business units.</text>
+    <text x="40" y="224" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">Referenced by employees and projects.</text>
+  </g>
+
+  <g filter="url(#shadow3)">
+    <rect x="414" y="54" width="292" height="246" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="414" y="54" width="292" height="54" rx="10" fill="#0b1424"/>
+    <rect x="414" y="94" width="292" height="14" fill="#0b1424"/>
+    <text x="430" y="76" font-family="Segoe UI, Arial, sans-serif" font-size="10px" font-weight="700" letter-spacing="1.3px" fill="#8296ab">MASTER · 12 ROWS</text>
+    <text x="430" y="97" font-family="Consolas, Cascadia Code, monospace" font-size="13px" font-weight="700" fill="#e9f0f7">EMPLOYEES</text>
+    <text x="430" y="127" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#ffd0c1">PK  employee_id     NUMBER(6)</text>
+    <text x="430" y="145" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     first_name      VARCHAR2(50)</text>
+    <text x="430" y="163" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     last_name       VARCHAR2(50)</text>
+    <text x="430" y="181" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     email           VARCHAR2(120) UNIQUE</text>
+    <text x="430" y="199" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     hire_date       DATE</text>
+    <text x="430" y="217" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     salary          NUMBER(10,2) · CHECK ≥ 0</text>
+    <text x="430" y="235" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">FK  department_id   → DEPARTMENTS</text>
+    <text x="430" y="253" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">FK  manager_id      → EMPLOYEES (self)</text>
+    <text x="430" y="271" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     created_at      TIMESTAMP WITH TIME ZONE</text>
+    <text x="430" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">Lead table for the workbench sample queries.</text>
+  </g>
+
+  <g filter="url(#shadow3)">
+    <rect x="804" y="54" width="292" height="246" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="804" y="54" width="292" height="54" rx="10" fill="#0b1424"/>
+    <rect x="804" y="94" width="292" height="14" fill="#0b1424"/>
+    <text x="820" y="76" font-family="Segoe UI, Arial, sans-serif" font-size="10px" font-weight="700" letter-spacing="1.3px" fill="#8296ab">MASTER · 6 ROWS</text>
+    <text x="820" y="97" font-family="Consolas, Cascadia Code, monospace" font-size="13px" font-weight="700" fill="#e9f0f7">PROJECTS</text>
+    <text x="820" y="127" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#ffd0c1">PK  project_id      NUMBER(6)</text>
+    <text x="820" y="145" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     project_name    VARCHAR2(120) UNIQUE</text>
+    <text x="820" y="163" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">FK  department_id   → DEPARTMENTS</text>
+    <text x="820" y="181" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     status          CHECK IN (4 states)</text>
+    <text x="820" y="199" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     budget          NUMBER(12,2) · CHECK ≥ 0</text>
+    <text x="820" y="217" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     start_date      DATE</text>
+    <text x="820" y="235" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     end_date        DATE · CHECK ≥ start</text>
+    <text x="820" y="253" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     created_at      TIMESTAMP WITH TIME ZONE</text>
+    <text x="820" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">PLANNED · ACTIVE · ON_HOLD · COMPLETED</text>
+  </g>
+
+  <g filter="url(#shadow3)">
+    <rect x="414" y="386" width="292" height="180" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="414" y="386" width="292" height="54" rx="10" fill="#0b1424"/>
+    <rect x="414" y="426" width="292" height="14" fill="#0b1424"/>
+    <text x="430" y="408" font-family="Segoe UI, Arial, sans-serif" font-size="10px" font-weight="700" letter-spacing="1.3px" fill="#8296ab">ASSOCIATIVE · 12 ROWS</text>
+    <text x="430" y="429" font-family="Consolas, Cascadia Code, monospace" font-size="13px" font-weight="700" fill="#e9f0f7">EMPLOYEE_PROJECTS</text>
+    <text x="430" y="459" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#ffd0c1">PK  employee_id + project_id</text>
+    <text x="430" y="477" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">FK  employee_id    → EMPLOYEES</text>
+    <text x="430" y="495" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">FK  project_id     → PROJECTS</text>
+    <text x="430" y="513" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     role           VARCHAR2(50)</text>
+    <text x="430" y="531" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     allocated_pct  CHECK BETWEEN 0 AND 100</text>
+    <text x="430" y="549" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     assigned_on    DATE</text>
+  </g>
+
+  <g filter="url(#shadow3)">
+    <rect x="804" y="386" width="292" height="180" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="804" y="386" width="292" height="54" rx="10" fill="#0b1424"/>
+    <rect x="804" y="426" width="292" height="14" fill="#0b1424"/>
+    <text x="820" y="408" font-family="Segoe UI, Arial, sans-serif" font-size="10px" font-weight="700" letter-spacing="1.3px" fill="#8296ab">OPERATIONS · 5 ROWS</text>
+    <text x="820" y="429" font-family="Consolas, Cascadia Code, monospace" font-size="13px" font-weight="700" fill="#e9f0f7">PERSISTENCE_LOG</text>
+    <text x="820" y="459" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#ffd0c1">PK  marker_id       IDENTITY</text>
+    <text x="820" y="477" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     marker_value    VARCHAR2(100) UNIQUE</text>
+    <text x="820" y="495" font-family="Consolas, Cascadia Code, monospace" font-size="10.5px" fill="#475569">     created_at      TIMESTAMP WITH TIME ZONE</text>
+    <text x="820" y="520" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">Survives stop/start and force-recreate.</text>
+    <text x="820" y="538" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">Required for restore verification.</text>
+  </g>
+
+  <path d="M316 150 L414 150" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M322 143 L322 157" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M402 143 L410 150 L402 157 L412 150 Z" fill="#64748b"/>
+  <text x="338" y="139" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">1</text>
+  <text x="380" y="139" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">N</text>
+  <text x="334" y="169" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">owns</text>
+
+  <path d="M804 150 L706 150 M706 150 L706 220 L706 382" stroke="#64748b" stroke-width="1.5" fill="none"/>
+  <path d="M798 143 L806 150 L798 157 L806 150 Z" fill="#64748b"/>
+  <path d="M706 370 L700 382 L712 382 Z" fill="#64748b"/>
+  <text x="718" y="143" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">1</text>
+  <text x="718" y="376" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">N</text>
+  <text x="718" y="330" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">sponsors</text>
+
+  <path d="M560 300 L560 386" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M553 306 L560 300 L567 306" fill="none" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M553 374 L560 386 L567 374 Z" fill="#64748b"/>
+  <text x="570" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">1</text>
+  <text x="570" y="376" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">N</text>
+  <text x="570" y="350" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">assigns</text>
+
+  <path d="M414 420 L390 420 L390 400" stroke="#64748b" stroke-width="1.5" fill="none"/>
+  <path d="M406 413 L414 420 L406 427" fill="none" stroke="#64748b" stroke-width="1.5"/>
+  <text x="386" y="438" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">1:N</text>
+
+  <path d="M560 54 L560 30 L600 30" stroke="#64748b" stroke-width="1.3" fill="none"/>
+  <text x="566" y="24" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">manager self-reference (N:1)</text>
+
+  <rect x="24" y="300" width="292" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="38" y="321" font-weight="600" fill="#64748b" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px">Constraint coverage</text>
+  <text x="38" y="339" font-family="Segoe UI, Arial, sans-serif" font-size="10.5px" fill="#64748b">5 PK · 4 FK · 5 CHECK · 3 UNIQUE · 1 composite PK</text>
+</svg>

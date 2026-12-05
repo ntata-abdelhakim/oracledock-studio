@@ -19,7 +19,7 @@ read-only, secrets stay in `.env`, and the legacy containers are only inspected.
 | SQL workbench | CodeMirror editor, `Ctrl+Enter`, SELECT-only guard, row cap, query history |
 | Operations | Start, stop, restart, force-recreate; typed confirmation tokens; live job console; audit trail |
 | Audit trail | Hash-chained, Ed25519-signed event history; chain verification, filters, signed bundle export |
-| Backups & restore | Dump inventory with re-verified SHA-256, download, non-destructive per-table restore proof, verification logs |
+| Backups & restore | Dump inventory with re-verified SHA-256, download, non-destructive per-table restore proof, verification logs, persisted schedule and safe dump retention |
 | Test center | Six live acceptance checks, safe suite, full 19-test gate, recent runs |
 | Logs | Container log tail and newest restore transcript, auto-refresh, download |
 | Settings | Connection tester, redacted runtime environment, paths, safety guarantees, theme |
@@ -88,9 +88,17 @@ recorded in the audit table.
 - **No destructive primitives** — the console exposes no `prune`, `down -v`, or
   volume removal. Recreate uses `--force-recreate` and keeps
   `oracledock_oracle_data`.
-- **Typed tokens** — stop/restart/recreate/full-gate/restore require `STOP`,
-  `RESTART`, `RECREATE`, `FULL`, `RESTORE` respectively. Tokens are validated
-  server-side.
+- **Typed tokens** — stop/restart/recreate/full-gate/restore/retention require
+  `STOP`, `RESTART`, `RECREATE`, `FULL`, `RESTORE`, `PRUNE` respectively. Tokens
+  are validated server-side.
+- **Bounded backup retention** — the schedule stores only `enabled`,
+  `interval_hours` (1–168), `retention_keep` (1–50) and `auto_prune` in SQLite.
+  Retention deletes only dump files whose `.sha256` sidecar still verifies, only
+  inside the configured backups folder, and never the newest verified dump or an
+  unverified/read-only/unreadable one. It recomputes the plan immediately before
+  applying, removes only the matching dump + sidecar + `.log`, and is blocked
+  while a backup or restore job is queued or running. Oracle, the container and
+  the named volume are never touched by scheduling or retention.
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
   rejects row locks and `SELECT INTO`, and the connection additionally runs
   inside `SET TRANSACTION READ ONLY`.
@@ -110,7 +118,7 @@ recorded in the audit table.
   only the newest rows is detectable only by comparing `chain_head` with an
   external copy. `GET /api/audit/export` returns a signed bundle that
   `tools/verify_audit_bundle.py` verifies offline without the server.
-- **Recorded rationale** — five [ADRs](decisions/README.md) and the
+- **Recorded rationale** — six [ADRs](decisions/README.md) and the
   [threat model](THREAT_MODEL.md) state why these boundaries exist and which
   risks remain.
 
@@ -178,7 +186,7 @@ Pop-Location
 | SQL Workbench | `/sql` | PL/SQL dialect editor, history, capped results, error surface |
 | Operations | `/operations` | Lifecycle actions, confirmation dialogs, live console, legacy view |
 | Audit Trail | `/audit` | Chain and signature verification, signing-key fingerprint, action/status/time filters, event detail, signed bundle export |
-| Backups & Restore | `/backups` | Dump table with checksum state, download, restore, per-table manifests and verification logs |
+| Backups & Restore | `/backups` | Dump table with checksum state, download, restore, per-table manifests, verification logs, interval schedule with run-now and guarded retention preview/apply |
 | Test Center | `/tests` | 6 acceptance checks, safe/full suites, recent runs |
 | Logs | `/logs` | Container/restore tabs, tail size, pause, download |
 | Settings | `/settings` | Connection test, redacted env, paths, safety rules, theme |
@@ -220,6 +228,11 @@ A full gallery: `overview.png`, `schema.png`, `data-browser.png`,
 | GET | `/api/backups` | Dumps + restore logs |
 | POST | `/api/backups/run` | Data Pump export |
 | POST | `/api/backups/restore` | Restore dump |
+| GET | `/api/backups/schedule` | Persisted schedule + scheduler thread state |
+| PUT | `/api/backups/schedule` | Enable/pause and set interval, keep count, auto-prune |
+| POST | `/api/backups/schedule/run` | Queue the scheduled backup path immediately |
+| POST | `/api/backups/retention/preview` | Read-only retention plan (`.dmp` delete/protected lists) |
+| POST | `/api/backups/retention/apply` | Apply retention after typed `PRUNE` confirmation |
 | GET | `/api/backups/logs?name=` | Restore transcript tail |
 | GET | `/api/backups/{name}/download` | Dump download |
 | GET | `/api/logs?source=&tail=` | Container or restore logs |
@@ -244,7 +257,8 @@ apps/studio/backend/
 │   ├── docker_state.py  # read-only Docker queries + log tails
 │   ├── service.py       # status aggregation (cached)
 │   ├── jobs.py          # queue, worker, cancellation, wrapper invocation
-│   ├── backups.py       # dump inventory, restore logs, validation
+│   ├── scheduler.py     # interval backup loop, overlap guard, verified auto-prune
+│   ├── backups.py       # dump inventory, restore logs, validation, retention
 │   ├── evidence.py      # acceptance checks from docs/evidence
 │   └── routers/         # status, schema, jobs, settings
 ├── tests/               # pytest: sql guard, audit chain + API smoke

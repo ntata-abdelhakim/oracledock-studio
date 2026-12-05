@@ -68,8 +68,14 @@ Behaviour:
 
 | Mode | Target schema | `table_exists_action` | Live data |
 |---|---|---|---|
-| default | `ORACLEDOCK_DEMO_RESTORE` | `skip` | untouched |
+| default | `ORACLEDOCK_DEMO_RESTORE` | `replace` | untouched |
 | `-ReplaceLiveSchema` | `ORACLEDOCK_DEMO` | `replace` | overwritten |
+
+`replace` is always used, because `skip` would turn a second restore into a
+no-op: the target schema is refreshed, but pre-existing tables would be left
+alone and would no longer prove the dump's contents. On the default path the
+target is the separate verification schema, so the live schema is still
+untouched.
 
 The restore script:
 
@@ -80,14 +86,24 @@ The restore script:
 3. imports with `remap_schema` when the target differs from the source and
    `exclude=user`, because the dump also contains the schema's `CREATE USER`
    object; importing it again would abort with `ORA-31684`;
-4. verifies the job log and compares table/row counts against the source;
-5. prints a machine-readable summary:
+4. reads the dump's own per-table row counts from the Data Pump import log,
+   counts every table in the target schema, compares each table, and writes a
+   manifest next to the log (`restore_*.manifest.json`);
+5. prints a machine-readable summary, then the full proof:
 
 ```
-RESTORE_OK target=ORACLEDOCK_DEMO_RESTORE src_rows=12 dst_rows=12 src_tables=5 dst_tables=5 log=...
+RESTORE_PROOF {"format":"oracledock-restore-manifest/1","ok":true,...}
+RESTORE_OK target=ORACLEDOCK_DEMO_RESTORE src_rows=12 dst_rows=12 src_tables=5 dst_tables=5 log=... manifest=...
 ```
 
-Exit code is non-zero on any failure, including a row-count mismatch.
+Exit code is non-zero on any failure, including a missing table, an unexpected
+table, or a per-table row-count mismatch. The failure branch still writes the
+manifest first, so the console can show exactly which table failed.
+
+The console re-verifies every dump's SHA-256 sidecar on read (results are
+cached by path, size, mtime and expected digest) and shows each backup job's
+structured result: dump name, byte size, recorded checksum, duration, exit code
+and timeout state.
 
 ## Verification
 

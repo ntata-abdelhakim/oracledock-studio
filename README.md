@@ -5,12 +5,17 @@ Desktop for Windows. One `compose.yaml`, a pinned image digest, a named data
 volume, automated schema initialization, a real health probe, a Python test
 suite, logical backup/restore, and operator scripts.
 
-> **Project status: Gates 1-4 complete - runtime verified.**
+> **Project status: platform gates complete + Studio Console delivered.**
 > The platform runs on the audited Windows 11 + Docker Desktop host and the
 > full local suite passes against the live database: connection and schema
 > tests, a volume-survives-`--force-recreate` proof, and a Data Pump
-> export/import round trip into a separate schema. See
-> [docs/TESTING.md](docs/TESTING.md#runtime-results-2026-11-16).
+> export/import round trip into a separate schema. The local web console adds
+> live monitoring, schema/data browsing, a guarded SQL workbench, lifecycle
+> operations, backup/restore, acceptance checks and log tails. A 17-check
+> Playwright suite, a read-only `doctor.ps1` preflight, six ADRs and a threat
+> model are included. See
+> [docs/TESTING.md](docs/TESTING.md#runtime-results-2026-11-16),
+> [docs/APP.md](docs/APP.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ---
 
@@ -28,6 +33,10 @@ suite, logical backup/restore, and operator scripts.
 | Backup | Data Pump schema export with checksum, written to `./backups` |
 | Restore | Non-destructive import into `ORACLEDOCK_DEMO_RESTORE` |
 | Operator UX | PowerShell 5.1 scripts with preflight checks and meaningful exit codes |
+| Console | React + FastAPI local UI on `127.0.0.1:8090`: monitoring, schema/data browser, SELECT-only workbench, operations, backups, acceptance tests, logs |
+| Browser proof | 11 Playwright checks against the live console; no lifecycle, backup or restore action executed |
+| Preflight | Read-only `scripts/doctor.ps1` with PASS/WARN/FAIL evidence and no destructive suggestions |
+| Decisions | Six ADRs and a one-page threat model in `docs/` |
 
 ## Repository layout
 
@@ -44,9 +53,12 @@ oracledock-studio/
 │   │   ├── 00_bootstrap.sh          # schema bootstrap (sourced on every start)
 │   │   └── sql/01..05*.sql          # tablespace, DDL, data, indexes, verification
 │   └── scripts/                     # backup.sh, restore.sh, healthcheck.sh
-├── scripts/                         # PowerShell operator entry points
+├── apps/studio/                     # local console (FastAPI + React)
+│   ├── backend/                     # API, jobs, SQL guard, catalog, evidence
+│   └── frontend/                    # Vite + React SPA and Playwright suite
+├── scripts/                         # operator entry points, doctor.ps1, e2e.ps1
 ├── tests/                           # python-oracledb test suite
-├── docs/                            # audit, architecture and user documentation
+├── docs/                            # documentation, ADRs, threat model, evidence
 └── .github/workflows/validate.yml   # static CI validation (no Oracle needed)
 ```
 
@@ -56,6 +68,7 @@ oracledock-studio/
   on the drive hosting `docker_data.vhdx`
 - Docker Engine 24+ / Compose v2
 - Python 3.9+ on the host (only for tests)
+- Node.js 20+ for the console frontend build
 - The Oracle Free image pulled once (about 13.8 GB on disk)
 
 ## Quick start
@@ -69,6 +82,13 @@ python -m venv .venv
 
 .\scripts\start.ps1                # compose up + wait for healthy
 .\scripts\test.ps1                 # non-destructive test suite
+
+# optional local web console
+.\.venv\Scripts\python.exe -m pip install -r apps\studio\backend\requirements.txt
+Push-Location apps\studio\frontend; npm install; npm run build; Pop-Location
+.\scripts\studio.ps1 -Open         # http://127.0.0.1:8090
+.\scripts\doctor.ps1               # read-only preflight
+.\scripts\e2e.ps1                  # 11 browser checks (console must be running)
 ```
 
 Connection details (credentials come from `.env`, never from this file):
@@ -113,6 +133,24 @@ a running database (it sets `FORCE_INIT=1`) without duplicating data.
 .\scripts\test.ps1 -IncludePersistence -IncludeBackupRestore
 ```
 
+Console checks (no database changes):
+
+```powershell
+Push-Location apps\studio\backend
+..\..\..\.venv\Scripts\python.exe -m pytest -q   # 89 passed
+Pop-Location
+Push-Location apps\studio\frontend
+npm run build                                    # tsc + vite production build
+Pop-Location
+
+.\scripts\doctor.ps1                             # read-only host preflight
+.\scripts\e2e.ps1                                # 17 Playwright checks; console must be running
+```
+
+Latest evidence: **89 backend tests**, **17/17 browser checks**, and
+preflight **12 PASS · 1 WARN · 0 FAIL**. The browser suite does not start, stop,
+back up or restore anything.
+
 ## Persistence demonstration
 
 The graded persistence scenario is automated:
@@ -143,6 +181,10 @@ The volume is **never** deleted by any script in this repository.
 | [docs/DATABASE.md](docs/DATABASE.md) | Schema, ERD, constraints, seed data, SQL conventions |
 | [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Backup/restore design, artifacts, limitations |
 | [docs/TESTING.md](docs/TESTING.md) | Test matrix, environment flags, evidence collection |
+| [docs/APP.md](docs/APP.md) | Studio Console: architecture, pages, safety model, API, runbook |
+| [docs/decisions/](docs/decisions/README.md) | Five accepted architecture decision records |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Trust boundaries, threats, controls, residual risks |
+| [docs/evidence/](docs/evidence/) | Captured status, tests, browser checks and preflight output |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Exit 137, OOM, ports, init failures, disk |
 
 ## Safety rules honoured by this repository

@@ -172,9 +172,11 @@ SET SERVEROUTPUT ON SIZE UNLIMITED;
 
 ## Restore reports a row-count mismatch
 
-The source schema changed between export and verification, or `table_exists_action=skip`
-left pre-existing rows untouched. Re-run the export, then restore into a fresh
-target:
+The manifest compares each table's restored row count with the count Data Pump
+recorded for that dump. A mismatch means the import did not insert everything
+the dump contained (for example, a failed or partial import). Inspect the
+manifest and the Data Pump log, then retry; the target schema is refreshed with
+`table_exists_action=replace`, so a stale previous restore is not the cause.
 
 ```powershell
 .\scripts\backup.ps1

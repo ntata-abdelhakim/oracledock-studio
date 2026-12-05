@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 548" role="img" aria-label="Console request and job architecture">
+  <defs>
+    <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#e24a24"/>
+    </marker>
+    <filter id="shadow2" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <style>
+      .c-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; font-weight: 700; fill: #0f172a; }
+      .c-dark-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; font-weight: 700; fill: #e9f0f7; }
+      .c-eyebrow { font-family: 'Segoe UI', Arial, sans-serif; font-size: 9.5px; font-weight: 700; letter-spacing: 1.5px; fill: #8296ab; }
+      .c-mono { font-family: Consolas, 'Cascadia Code', monospace; font-size: 10.5px; fill: #334155; }
+      .c-mono-dark { font-family: Consolas, 'Cascadia Code', monospace; font-size: 10.5px; fill: #b8c7d8; }
+      .c-small { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; fill: #64748b; }
+      .c-small-dark { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; fill: #8296ab; }
+      .c-label { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; font-weight: 600; fill: #0f172a; }
+    </style>
+  </defs>
+
+  <rect x="14" y="14" width="268" height="438" rx="16" fill="#f8fafc" stroke="#cbd5e1" filter="url(#shadow2)"/>
+  <text x="36" y="46" class="c-eyebrow">CLIENT</text>
+  <text x="36" y="70" class="c-title">Browser · React SPA</text>
+  <text x="36" y="89" class="c-small">Vite build served by FastAPI</text>
+  <rect x="36" y="106" width="224" height="28" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="48" y="125" class="c-mono">Overview · Schema · Data</text>
+  <rect x="36" y="140" width="224" height="28" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="48" y="159" class="c-mono">Workbench · Operations</text>
+  <rect x="36" y="174" width="224" height="28" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="48" y="193" class="c-mono">Backups · Tests · Logs · Settings</text>
+  <rect x="36" y="216" width="224" height="58" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="48" y="237" class="c-label">Client state</text>
+  <text x="48" y="255" class="c-small">TanStack Query · 20 s status cache</text>
+  <text x="48" y="269" class="c-small">Dark / light theme · keyboard palette</text>
+  <rect x="36" y="288" width="224" height="58" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="48" y="309" class="c-label">Interaction</text>
+  <text x="48" y="327" class="c-small">fetch /api/* · poll job output</text>
+  <text x="48" y="341" class="c-small">confirm dialogs for mutations</text>
+  <rect x="36" y="360" width="224" height="66" rx="8" fill="#fff1ec" stroke="#f4b5a3"/>
+  <text x="48" y="381" class="c-eyebrow" fill="#b44325">LOOPBACK ONLY</text>
+  <text x="48" y="400" class="c-mono">http://127.0.0.1:8090</text>
+  <text x="48" y="416" class="c-small">no cloud, no auth, no telemetry</text>
+
+  <rect x="324" y="14" width="410" height="438" rx="16" fill="#0b1424" stroke="#1d2a38" filter="url(#shadow2)"/>
+  <text x="346" y="46" class="c-eyebrow" fill="#8296ab">SERVICE</text>
+  <text x="346" y="70" class="c-dark-title">FastAPI backend</text>
+  <text x="346" y="89" class="c-small-dark">single process · Python 3.13 · uvicorn</text>
+
+  <rect x="346" y="106" width="366" height="82" rx="9" fill="#111a24" stroke="#1d2a38"/>
+  <text x="360" y="127" class="c-eyebrow" fill="#8296ab">ROUTERS</text>
+  <text x="360" y="146" class="c-mono-dark">/api/status · /api/schema · /api/data</text>
+  <text x="360" y="163" class="c-mono-dark">/api/sql · /api/backups · /api/tests</text>
+  <text x="360" y="180" class="c-mono-dark">/api/jobs · /api/logs · /api/settings</text>
+
+  <rect x="346" y="200" width="366" height="90" rx="9" fill="#111a24" stroke="#1d2a38"/>
+  <text x="360" y="221" class="c-eyebrow" fill="#8296ab">SERVICES</text>
+  <text x="360" y="240" class="c-mono-dark">sql_guard → parse, SELECT-only, 20k limit</text>
+  <text x="360" y="257" class="c-mono-dark">catalog · metrics · backups · evidence</text>
+  <text x="360" y="274" class="c-mono-dark">docker_state · store (SQLite, WAL)</text>
+
+  <rect x="346" y="302" width="366" height="72" rx="9" fill="#1a1411" stroke="#4a2b22"/>
+  <text x="360" y="323" class="c-eyebrow" fill="#b44325">JOB RUNNER</text>
+  <text x="360" y="342" class="c-mono-dark" fill="#ffb69f">one job at a time · streamed output</text>
+  <text x="360" y="359" class="c-mono-dark" fill="#ffb69f">cancel = taskkill /PID /T /F</text>
+
+  <rect x="346" y="386" width="366" height="42" rx="9" fill="#111a24" stroke="#1d2a38"/>
+  <text x="360" y="412" class="c-mono-dark">Secrets from .env · never logged or returned</text>
+
+  <rect x="778" y="14" width="328" height="212" rx="16" fill="#f8fafc" stroke="#cbd5e1" filter="url(#shadow2)"/>
+  <text x="800" y="46" class="c-eyebrow">DATA PLANE</text>
+  <text x="800" y="70" class="c-title">Oracle connection pool</text>
+  <rect x="800" y="86" width="284" height="30" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="812" y="106" class="c-mono">oracledb 3.4.2 · thin mode</text>
+  <rect x="800" y="124" width="284" height="30" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="812" y="144" class="c-mono">min 1 · max 4 · timeout 15 s</text>
+  <rect x="800" y="162" width="284" height="50" rx="8" fill="#fff1ec" stroke="#f4b5a3"/>
+  <text x="812" y="182" class="c-mono" fill="#b44325">127.0.0.1:1521/FREEPDB1</text>
+  <text x="812" y="200" class="c-small">ORACLEDOCK_DEMO · read-only queries</text>
+
+  <rect x="778" y="254" width="328" height="198" rx="16" fill="#f8fafc" stroke="#cbd5e1" filter="url(#shadow2)"/>
+  <text x="800" y="286" class="c-eyebrow">CONTROL PLANE</text>
+  <text x="800" y="310" class="c-title">PowerShell wrappers</text>
+  <rect x="800" y="326" width="284" height="30" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="812" y="346" class="c-mono">start.ps1 · stop.ps1 · status.ps1</text>
+  <rect x="800" y="364" width="284" height="30" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="812" y="384" class="c-mono">backup.ps1 · restore.ps1 · test.ps1</text>
+  <rect x="800" y="402" width="284" height="34" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="812" y="423" class="c-mono">docker exec / compose · bounded timeout</text>
+
+  <rect x="324" y="480" width="782" height="52" rx="12" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="346" y="502" class="c-eyebrow" fill="#047857">SAFETY MODEL</text>
+  <text x="346" y="520" class="c-small">read-only SQL guard · server-side confirmation tokens · sequential jobs · no Docker socket in browser · loopback binding · redacted evidence</text>
+
+  <path d="M292 200 L324 200" stroke="#e24a24" stroke-width="2" marker-end="url(#arrowAccent)"/>
+  <path d="M324 216 L292 216" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow2)"/>
+  <text x="288" y="188" class="c-small" fill="#b44325">HTTP</text>
+  <text x="288" y="236" class="c-small">JSON</text>
+
+  <path d="M734 128 L778 128" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow2)"/>
+  <path d="M778 158 L734 158" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow2)"/>
+  <text x="742" y="118" class="c-small">connect</text>
+  <text x="742" y="178" class="c-small">rows</text>
+
+  <path d="M734 344 L778 344" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow2)"/>
+  <text x="742" y="334" class="c-small">spawn</text>
+
+  <path d="M942 448 L942 480" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow2)"/>
+  <text x="950" y="468" class="c-small">jobs · logs</text>
+</svg>

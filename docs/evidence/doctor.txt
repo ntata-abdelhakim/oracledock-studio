@@ -1,0 +1,17 @@
+﻿OracleDock Studio - preflight evidence
+Generated : 2026-12-04T23:15:04.1521710+01:00
+[PASS] Environment file           .env present; no placeholders in required values
+[PASS] Secret hygiene             .env is ignored by git
+[PASS] Compose declaration        docker compose config is valid
+[PASS] Image pinning              image is pinned by digest; no floating tag is used
+[PASS] Named volume               oracledock_oracle_data exists
+[PASS] Container health           oracledock-oracle is healthy
+[PASS] Loopback binding           published port is bound to 127.0.0.1 only
+[PASS] Legacy containers          both inspected read-only; no lifecycle path exists for them
+[PASS] Safety invariants          no destructive primitive in scripts, database or config
+[WARN] Disk headroom              2.45 GB free; below the 10 GB guard
+[PASS] Backup evidence            7 dump(s) present
+[PASS] Console endpoint           127.0.0.1:8090 responds
+[PASS] Browser evidence           docs/evidence/e2e.txt present
+Summary: 12 PASS  1 WARN  0 FAIL
+Evidence: C:\Users\hp\oracledock-studio\docs\evidence\doctor.txt
