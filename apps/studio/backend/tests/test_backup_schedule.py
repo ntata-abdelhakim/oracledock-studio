@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -36,28 +36,107 @@ def _write_dump(directory, name: str, age_minutes: int, sidecar: bool = True) ->
     return name
 
 
+def _make_schedule(**overrides) -> dict:
+    fields = {
+        "name": "nightly",
+        "kind": "interval",
+        "interval_hours": 24,
+        "enabled": True,
+        "retention_keep": 5,
+        "auto_prune": False,
+        "catch_up": "run",
+    }
+    fields.update(overrides)
+    return store.create_backup_schedule(fields)
+
+
 def test_schedule_defaults_and_updates(isolated) -> None:
-    schedule = store.get_backup_schedule()
-    assert schedule["enabled"] is False
-    assert schedule["interval_hours"] == 24
-    assert schedule["retention_keep"] == 5
+    assert store.list_backup_schedules() == []
+
+    schedule = _make_schedule(interval_hours=6, retention_keep=3, auto_prune=True)
+    assert schedule["name"] == "nightly"
+    assert schedule["enabled"] is True
+    assert schedule["kind"] == "interval"
+    assert schedule["interval_hours"] == 6
+    assert schedule["retention_keep"] == 3
+    assert schedule["auto_prune"] is True
+    assert schedule["days_of_week"] == []
+    assert schedule["catch_up"] == "run"
     assert schedule["next_run_at"] is None
 
     updated = store.update_backup_schedule(
-        enabled=True,
-        interval_hours=6,
-        retention_keep=3,
-        auto_prune=True,
-        next_run_at="2026-12-04T12:00:00+00:00",
+        schedule["id"], enabled=False, next_run_at="2026-12-04T12:00:00+00:00"
     )
-    assert updated["enabled"] is True
-    assert updated["interval_hours"] == 6
-    assert updated["retention_keep"] == 3
-    assert updated["auto_prune"] is True
+    assert updated["enabled"] is False
     assert updated["next_run_at"] == "2026-12-04T12:00:00+00:00"
 
     with pytest.raises(ValueError):
-        store.update_backup_schedule(unknown=1)
+        store.update_backup_schedule(schedule["id"], unknown=1)
+
+    assert store.delete_backup_schedule(schedule["id"]) is True
+    assert store.get_backup_schedule(schedule["id"]) is None
+    assert store.delete_backup_schedule(schedule["id"]) is False
+
+
+def test_validate_schedule_fields() -> None:
+    assert scheduler.validate_schedule_fields({"kind": "daily", "run_at": "02:30"}) == {
+        "kind": "daily",
+        "run_at": "02:30",
+    }
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"kind": "hourly"})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"interval_hours": 0})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"run_at": "25:00"})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"days_of_week": [7]})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"catch_up": "later"})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"name": "bad/name"})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"retention_keep": 99})
+
+
+def test_next_occurrence_interval() -> None:
+    schedule = {"kind": "interval", "interval_hours": 6, "next_run_at": None}
+    after = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+    assert scheduler.next_occurrence(schedule, after) == after + timedelta(hours=6)
+
+    # Anchored phase is preserved: 10:00 + 6h steps -> 16:00 is next after 12:00.
+    schedule["next_run_at"] = "2026-12-04T10:00:00+00:00"
+    assert scheduler.next_occurrence(schedule, after) == datetime(
+        2026, 12, 4, 16, 0, tzinfo=timezone.utc
+    )
+
+
+def test_next_occurrence_daily_and_weekly() -> None:
+    # 2026-12-04 is a Friday.
+    after = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+    daily = {"kind": "daily", "run_at": "02:00", "next_run_at": None}
+    assert scheduler.next_occurrence(daily, after) == datetime(
+        2026, 12, 5, 2, 0, tzinfo=timezone.utc
+    )
+    early = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
+    assert scheduler.next_occurrence(daily, early) == datetime(
+        2026, 12, 4, 2, 0, tzinfo=timezone.utc
+    )
+
+    weekly = {
+        "kind": "weekly",
+        "run_at": "02:00",
+        "days_of_week": [0, 4],  # Mon and Fri
+        "next_run_at": None,
+    }
+    # Friday 12:00 -> next Monday.
+    assert scheduler.next_occurrence(weekly, after) == datetime(
+        2026, 12, 7, 2, 0, tzinfo=timezone.utc
+    )
+    # Friday 01:00 -> same Friday 02:00.
+    assert scheduler.next_occurrence(weekly, early) == datetime(
+        2026, 12, 4, 2, 0, tzinfo=timezone.utc
+    )
 
 
 def test_retention_preview_protects_unverified_and_newest(isolated) -> None:
@@ -141,14 +220,15 @@ def _scheduled_job(status: str = "queued", result: dict | None = None) -> dict:
     return store.get_job(job["id"]) or job
 
 
+def _enable(schedule: dict, **fields) -> dict:
+    payload = {"enabled": True, "next_run_at": "2026-12-04T10:00:00+00:00"}
+    payload.update(fields)
+    return store.update_backup_schedule(schedule["id"], **payload) or schedule
+
+
 def test_scheduler_fires_due_backup(isolated, monkeypatch) -> None:
-    schedule = store.update_backup_schedule(
-        enabled=True,
-        interval_hours=2,
-        retention_keep=3,
-        next_run_at="2026-12-04T10:00:00+00:00",
-    )
-    assert schedule["enabled"] is True
+    schedule = _make_schedule(interval_hours=2)
+    _enable(schedule)
 
     created: dict[str, dict] = {}
     calls: list[tuple[str, dict]] = []
@@ -165,35 +245,131 @@ def test_scheduler_fires_due_backup(isolated, monkeypatch) -> None:
 
     job = created["job"]
     assert result["action"] == "fired"
-    assert calls == [("backup", {"trigger": "schedule"})]
-    saved = store.get_backup_schedule()
+    assert result["schedule"] == "nightly"
+    assert calls == [
+        (
+            "backup",
+            {"trigger": "schedule", "schedule_id": schedule["id"], "schedule": "nightly"},
+        )
+    ]
+    saved = store.get_backup_schedule(schedule["id"])
     assert saved["last_job_id"] == job["id"]
     assert saved["last_status"] == "queued"
     assert saved["next_run_at"] == "2026-12-04T14:00:00+00:00"
 
     waiting = runner.tick(now=datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc))
-    assert waiting["action"] == "waiting"
+    assert waiting["action"] == "idle"
+
+
+def test_scheduler_second_schedule_waits_while_busy(isolated, monkeypatch) -> None:
+    first = _enable(_make_schedule(name="first", interval_hours=2))
+    second = _enable(_make_schedule(name="second", interval_hours=2))
+
+    def fake_submit(kind: str, params: dict):
+        return _scheduled_job()
+
+    monkeypatch.setattr(scheduler.jobs.manager, "submit", fake_submit)
+
+    runner = scheduler.BackupScheduler()
+    first_result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert first_result["action"] == "fired"
+    assert first_result["schedule"] == "first"
+
+    second_result = runner.tick(now=datetime(2026, 12, 4, 12, 1, tzinfo=timezone.utc))
+    assert second_result["action"] == "busy"
+
+
+def test_scheduler_catch_up_skip_policy(isolated, monkeypatch) -> None:
+    schedule = _make_schedule(interval_hours=24, catch_up="skip")
+    _enable(schedule, next_run_at="2026-12-01T10:00:00+00:00")
+
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+
+    runner = scheduler.BackupScheduler()
+    # Overdue by ~3 days > 24h period: skip to the next future occurrence.
+    result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert result["action"] == "idle"
+
+    saved = store.get_backup_schedule(schedule["id"])
+    nxt = scheduler.parse_ts(saved["next_run_at"])
+    assert nxt is not None and nxt > datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+    skipped = [
+        event
+        for event in store.list_audit(limit=20)
+        if event["action"] == "backup.schedule" and event["status"] == "skipped"
+    ]
+    assert skipped
+
+
+def test_scheduler_catch_up_run_policy_fires_when_overdue(isolated, monkeypatch) -> None:
+    schedule = _make_schedule(interval_hours=24, catch_up="run")
+    _enable(schedule, next_run_at="2026-12-04T10:00:00+00:00")
+
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+
+    runner = scheduler.BackupScheduler()
+    result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert result["action"] == "fired"
+
+
+def test_scheduler_skip_next_advances_occurrence(isolated) -> None:
+    schedule = _make_schedule(kind="daily", run_at="02:00")
+    _enable(schedule, next_run_at="2026-12-05T02:00:00+00:00")
+
+    runner = scheduler.BackupScheduler()
+    updated = runner.skip_next(schedule["id"])
+
+    assert updated["next_run_at"] == "2026-12-06T02:00:00+00:00"
+
+
+def test_scheduler_lock_is_exclusive(isolated) -> None:
+    assert store.acquire_scheduler_lock("owner-a", ttl_seconds=90) is True
+    # A second owner cannot take the lock while it is valid.
+    assert store.acquire_scheduler_lock("owner-b", ttl_seconds=90) is False
+    # The same owner refreshes it.
+    assert store.acquire_scheduler_lock("owner-a", ttl_seconds=90) is True
+    store.release_scheduler_lock("owner-a")
+    assert store.acquire_scheduler_lock("owner-b", ttl_seconds=90) is True
+    store.release_scheduler_lock("owner-b")
+
+
+def test_scheduler_tick_respects_foreign_lock(isolated) -> None:
+    _enable(_make_schedule())
+    store.acquire_scheduler_lock("other-process", ttl_seconds=90)
+
+    runner = scheduler.BackupScheduler()
+    result = runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+
+    assert result["action"] == "locked"
+    assert runner._lock_contended is True
+    store.release_scheduler_lock("other-process")
 
 
 def test_scheduler_blocks_retention_after_failed_backup(isolated) -> None:
     _write_dump(isolated, "old.dmp", 50)
     _write_dump(isolated, "new.dmp", 30)
     job = _scheduled_job(status="failed", result={"summary": "export failed"})
+    schedule = _make_schedule(retention_keep=1, auto_prune=True)
     store.update_backup_schedule(
-        enabled=True,
-        interval_hours=2,
-        retention_keep=1,
-        auto_prune=True,
+        schedule["id"],
         last_job_id=job["id"],
         last_status="running",
         next_run_at="2026-12-05T10:00:00+00:00",
     )
 
     runner = scheduler.BackupScheduler()
-    runner._pending = job["id"]
+    runner._pending[job["id"]] = schedule["id"]
     runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
 
-    saved = store.get_backup_schedule()
+    saved = store.get_backup_schedule(schedule["id"])
     assert saved["last_status"] == "failed"
     assert (isolated / "old.dmp").is_file()
     assert (isolated / "new.dmp").is_file()
@@ -213,21 +389,19 @@ def test_scheduler_applies_retention_after_verified_success(isolated) -> None:
         status="succeeded",
         result={"summary": "Backup complete", "dump": {"name": "new.dmp"}},
     )
+    schedule = _make_schedule(retention_keep=1, auto_prune=True)
     store.update_backup_schedule(
-        enabled=True,
-        interval_hours=2,
-        retention_keep=1,
-        auto_prune=True,
+        schedule["id"],
         last_job_id=job["id"],
         last_status="running",
         next_run_at="2026-12-05T10:00:00+00:00",
     )
 
     runner = scheduler.BackupScheduler()
-    runner._pending = job["id"]
+    runner._pending[job["id"]] = schedule["id"]
     runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
 
-    saved = store.get_backup_schedule()
+    saved = store.get_backup_schedule(schedule["id"])
     assert saved["last_status"] == "succeeded"
     assert (isolated / "new.dmp").is_file()
     assert not (isolated / "old.dmp").exists()
@@ -242,7 +416,29 @@ def test_scheduler_applies_retention_after_verified_success(isolated) -> None:
 
 def test_run_now_refuses_when_a_job_is_active(isolated) -> None:
     _scheduled_job(status="running")
+    schedule = _make_schedule()
     runner = scheduler.BackupScheduler()
 
     with pytest.raises(scheduler.SchedulerError):
-        runner.run_now()
+        runner.run_now(schedule["id"])
+
+
+def test_run_now_keeps_schedule_cadence(isolated, monkeypatch) -> None:
+    schedule = _make_schedule(interval_hours=24)
+    store.update_backup_schedule(
+        schedule["id"], next_run_at="2026-12-10T00:00:00+00:00"
+    )
+    monkeypatch.setattr(
+        scheduler.jobs.manager,
+        "submit",
+        lambda kind, params: _scheduled_job(),
+    )
+
+    runner = scheduler.BackupScheduler()
+    job = runner.run_now(schedule["id"])
+
+    saved = store.get_backup_schedule(schedule["id"])
+    assert saved["last_job_id"] == job["id"]
+    assert saved["last_status"] == "queued"
+    # The schedule's own next run is untouched by a manual run.
+    assert saved["next_run_at"] == "2026-12-10T00:00:00+00:00"

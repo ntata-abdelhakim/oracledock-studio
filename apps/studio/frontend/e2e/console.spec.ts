@@ -140,35 +140,53 @@ test("backups list dumps with checksums", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("backup schedule and retention preview are safe", async ({ page, request }) => {
-  const beforeResponse = await request.get("/api/backups/schedule", { timeout: 60_000 });
+test("backup schedules and retention preview are safe", async ({ page, request }) => {
+  const beforeResponse = await request.get("/api/backups/schedules", { timeout: 60_000 });
   expect(beforeResponse.ok()).toBeTruthy();
-  const original = (await beforeResponse.json()).schedule;
+  const schedules = (await beforeResponse.json()).schedules as {
+    id: number;
+    name: string;
+    enabled: boolean;
+    kind: string;
+    interval_hours: number;
+    run_at: string | null;
+    days_of_week: number[];
+    retention_keep: number;
+    auto_prune: boolean;
+    catch_up: string;
+    next_run_at: string | null;
+  }[];
+  const original = schedules[0];
+  expect(original).toBeTruthy();
   const dumpsResponse = await request.get("/api/backups", { timeout: 60_000 });
   const dumpsBefore = ((await dumpsResponse.json()).dumps as { name: string }[]).map(
     (item) => item.name,
   );
+
+  const card = page
+    .getByLabel(`Schedule name for ${original.name}`)
+    .locator("xpath=ancestor::div[2]");
 
   try {
     await page.goto("/backups");
     await expect(
       page.getByText("Scheduled backups & retention", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Next run", { exact: true })).toBeVisible();
+    await expect(card.getByText("Next run", { exact: true })).toBeVisible();
+    await expect(card.getByText(/scheduler worker|Next run/).first()).toBeVisible();
 
-    const enable = page.getByLabel(/Enable scheduled backups/);
+    const enable = card.getByLabel(/Enable scheduled backups/);
     if (!(await enable.isChecked())) await enable.check();
-    await page.getByRole("button", { name: "Save schedule" }).click();
-    await expect(page.getByText("Backup schedule enabled")).toBeVisible();
+    await card.getByRole("button", { name: "Save schedule" }).click();
+    await expect(page.getByText(`${original.name} enabled`)).toBeVisible();
     await expect(enable).toBeChecked();
-    await expect(page.getByRole("button", { name: "Save schedule" })).toBeDisabled();
-    await expect(page.getByText(/worker running/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Save schedule" })).toBeDisabled();
 
     await enable.uncheck();
-    await page.getByRole("button", { name: "Save schedule" }).click();
-    await expect(page.getByText("Backup schedule paused")).toBeVisible();
+    await card.getByRole("button", { name: "Save schedule" }).click();
+    await expect(page.getByText(`${original.name} paused`)).toBeVisible();
 
-    await page.getByRole("button", { name: "Preview retention" }).click();
+    await card.getByRole("button", { name: "Preview retention" }).click();
     const dialog = page.getByRole("dialog", { name: "Retention preview" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/^\d+ verified$/)).toBeVisible();
@@ -183,13 +201,19 @@ test("backup schedule and retention preview are safe", async ({ page, request })
     );
     expect(dumpsAfter).toEqual(dumpsBefore);
   } finally {
-    await request.put("/api/backups/schedule", {
-      data: {
-        enabled: original.enabled,
-        interval_hours: original.interval_hours,
-        retention_keep: original.retention_keep,
-        auto_prune: original.auto_prune,
-      },
+    const restore: Record<string, unknown> = {
+      enabled: original.enabled,
+      kind: original.kind,
+      interval_hours: original.interval_hours,
+      run_at: original.run_at,
+      days_of_week: original.days_of_week,
+      retention_keep: original.retention_keep,
+      auto_prune: original.auto_prune,
+      catch_up: original.catch_up,
+    };
+    if (original.next_run_at) restore.next_run_at = original.next_run_at;
+    await request.put(`/api/backups/schedules/${original.id}`, {
+      data: restore,
       timeout: 60_000,
     });
   }

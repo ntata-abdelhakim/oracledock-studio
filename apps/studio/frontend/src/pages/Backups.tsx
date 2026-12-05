@@ -7,13 +7,24 @@ import {
   FileArchive,
   History,
   Play,
+  Plus,
   RotateCw,
   ScrollText,
   ShieldAlert,
+  SkipForward,
+  Trash2,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtBytes, fmtDate, fmtNumber, timeAgo } from "../lib/format";
-import type { BackupSchedule, Job, RestoreManifest, RetentionPreview } from "../lib/types";
+import type {
+  BackupSchedule,
+  CatchUpMode,
+  Job,
+  RestoreManifest,
+  RetentionPreview,
+  ScheduleKind,
+  SchedulePayload,
+} from "../lib/types";
 import {
   Badge,
   Card,
@@ -154,51 +165,118 @@ export function Backups() {
     onError: (error: Error) => toast.push(error.message, "danger"),
   });
 
-  type ScheduleForm = Pick<
-    BackupSchedule,
-    "enabled" | "interval_hours" | "retention_keep" | "auto_prune"
-  >;
-  const [scheduleForm, setScheduleForm] = useState<ScheduleForm | null>(null);
-  const [scheduleDirty, setScheduleDirty] = useState(false);
+  type ScheduleForm = {
+    name: string;
+    kind: ScheduleKind;
+    interval_hours: number;
+    run_at: string;
+    days_of_week: number[];
+    enabled: boolean;
+    retention_keep: number;
+    auto_prune: boolean;
+    catch_up: CatchUpMode;
+  };
+
+  const formFromSchedule = (schedule: BackupSchedule): ScheduleForm => ({
+    name: schedule.name,
+    kind: schedule.kind,
+    interval_hours: schedule.interval_hours,
+    run_at: schedule.run_at ?? "02:00",
+    days_of_week: schedule.days_of_week,
+    enabled: schedule.enabled,
+    retention_keep: schedule.retention_keep,
+    auto_prune: schedule.auto_prune,
+    catch_up: schedule.catch_up,
+  });
+
+  const [scheduleForms, setScheduleForms] = useState<Record<number, ScheduleForm>>({});
+  const [scheduleDirty, setScheduleDirty] = useState<Set<number>>(new Set());
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<RetentionPreview | null>(null);
   const [pruneToken, setPruneToken] = useState("");
 
-  const schedule = useQuery({
-    queryKey: ["backup-schedule"],
-    queryFn: api.backupSchedule,
+  const schedules = useQuery({
+    queryKey: ["backup-schedules"],
+    queryFn: api.backupSchedules,
     refetchInterval: 30000,
   });
 
   useEffect(() => {
-    if (!schedule.data) return;
-    setScheduleForm((current) =>
-      current ?? {
-        enabled: schedule.data.schedule.enabled,
-        interval_hours: schedule.data.schedule.interval_hours,
-        retention_keep: schedule.data.schedule.retention_keep,
-        auto_prune: schedule.data.schedule.auto_prune,
-      },
-    );
-  }, [schedule.data]);
+    if (!schedules.data) return;
+    setScheduleForms((current) => {
+      const next = { ...current };
+      for (const schedule of schedules.data.schedules) {
+        next[schedule.id] ??= formFromSchedule(schedule);
+      }
+      for (const id of Object.keys(next)) {
+        if (!schedules.data.schedules.some((schedule) => schedule.id === Number(id))) {
+          delete next[Number(id)];
+        }
+      }
+      return next;
+    });
+  }, [schedules.data]);
 
-  const patchForm = (patch: Partial<ScheduleForm>) => {
-    setScheduleForm((current) => (current ? { ...current, ...patch } : current));
-    setScheduleDirty(true);
+  const patchForm = (id: number, patch: Partial<ScheduleForm>) => {
+    setScheduleForms((current) =>
+      current[id] ? { ...current, [id]: { ...current[id], ...patch } } : current,
+    );
+    setScheduleDirty((current) => new Set(current).add(id));
   };
 
+  const formPayload = (form: ScheduleForm): SchedulePayload => ({
+    name: form.name,
+    kind: form.kind,
+    interval_hours: form.interval_hours,
+    run_at: form.kind === "interval" ? null : form.run_at,
+    days_of_week: form.kind === "weekly" ? form.days_of_week : [],
+    enabled: form.enabled,
+    retention_keep: form.retention_keep,
+    auto_prune: form.auto_prune,
+    catch_up: form.catch_up,
+  });
+
+  const invalidateSchedules = () =>
+    queryClient.invalidateQueries({ queryKey: ["backup-schedules"] });
+
   const saveSchedule = useMutation({
-    mutationFn: (payload: ScheduleForm) => api.updateBackupSchedule(payload),
+    mutationFn: ({ id, payload }: { id: number; payload: SchedulePayload }) =>
+      api.updateBackupSchedule(id, payload),
     onSuccess: ({ schedule: saved }) => {
-      setScheduleForm({
-        enabled: saved.enabled,
-        interval_hours: saved.interval_hours,
-        retention_keep: saved.retention_keep,
-        auto_prune: saved.auto_prune,
+      setScheduleForms((current) => ({
+        ...current,
+        [saved.id]: formFromSchedule(saved),
+      }));
+      setScheduleDirty((current) => {
+        const next = new Set(current);
+        next.delete(saved.id);
+        return next;
       });
-      setScheduleDirty(false);
-      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
-      toast.push(saved.enabled ? "Backup schedule enabled" : "Backup schedule paused", "success");
+      invalidateSchedules();
+      toast.push(
+        saved.enabled ? `${saved.name} enabled` : `${saved.name} paused`,
+        "success",
+      );
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const createSchedule = useMutation({
+    mutationFn: api.createBackupSchedule,
+    onSuccess: ({ schedule: created }) => {
+      invalidateSchedules();
+      toast.push(`Schedule ${created.name} created`, "success");
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const deleteSchedule = useMutation({
+    mutationFn: api.deleteBackupSchedule,
+    onSuccess: () => {
+      setConfirmDelete(null);
+      invalidateSchedules();
+      toast.push("Schedule deleted", "success");
     },
     onError: (error: Error) => toast.push(error.message, "danger"),
   });
@@ -207,9 +285,18 @@ export function Backups() {
     mutationFn: api.runScheduledBackup,
     onSuccess: ({ job }) => {
       setActiveJob(job.id);
-      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
+      invalidateSchedules();
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast.push("Scheduled backup path queued", "success");
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const skipNext = useMutation({
+    mutationFn: api.skipScheduledBackup,
+    onSuccess: ({ schedule: saved }) => {
+      invalidateSchedules();
+      toast.push(`${saved.name}: next run skipped`, "success");
     },
     onError: (error: Error) => toast.push(error.message, "danger"),
   });
@@ -229,7 +316,7 @@ export function Backups() {
     onSuccess: ({ retention }) => {
       setPreviewOpen(false);
       queryClient.invalidateQueries({ queryKey: ["backups"] });
-      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
+      queryClient.invalidateQueries({ queryKey: ["backup-schedules"] });
       queryClient.invalidateQueries({ queryKey: ["audit"] });
       const tone = retention.errors.length ? "warn" : "success";
       toast.push(
@@ -253,13 +340,31 @@ export function Backups() {
   const restoreLogs = backups.data?.restore_logs ?? [];
   const selected = dumps.find((dump) => dump.name === selectedDump);
   const viewedEntry = restoreLogs.find((entry) => entry.name === viewLog);
-  const liveSchedule = schedule.data?.schedule;
-  const schedulerState = schedule.data?.scheduler;
-  const nextRun = liveSchedule?.enabled
-    ? liveSchedule.next_run_at
-      ? fmtDate(liveSchedule.next_run_at)
-      : "computing…"
-    : "Paused";
+  const scheduleList = schedules.data?.schedules ?? [];
+  const schedulerState = schedules.data?.scheduler;
+
+  const describeRule = (schedule: BackupSchedule): string => {
+    if (schedule.kind === "daily") return `Daily at ${schedule.run_at ?? "02:00"} UTC`;
+    if (schedule.kind === "weekly") {
+      const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const days = (schedule.days_of_week.length
+        ? schedule.days_of_week
+        : [0, 1, 2, 3, 4, 5, 6]
+      )
+        .map((day) => names[day])
+        .join(", ");
+      return `Weekly ${days} at ${schedule.run_at ?? "02:00"} UTC`;
+    }
+    const hours = schedule.interval_hours;
+    return hours <= 24
+      ? `Every ${hours} hour${hours === 1 ? "" : "s"}`
+      : `Every ${hours / 24} day${hours === 48 ? "s" : ""}`;
+  };
+
+  const nextRunLabel = (schedule: BackupSchedule): string => {
+    if (!schedule.enabled) return "Paused";
+    return schedule.next_run_at ? fmtDate(schedule.next_run_at) : "computing…";
+  };
 
   return (
     <div className="space-y-4">
@@ -410,212 +515,380 @@ export function Backups() {
               <CalendarClock size={15} className="text-[var(--muted)]" /> Scheduled backups &amp; retention
             </div>
             <div className="muted text-[11px]">
-              Interval-based schedule, stored in UTC and shown in your local time
+              Named schedules stored in UTC; the console's scheduler worker fires them through the verified backup job
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => schedule.refetch()}
-              disabled={schedule.isFetching}
+              onClick={() => schedules.refetch()}
+              disabled={schedules.isFetching}
             >
-              {schedule.isFetching ? <Spinner /> : <RotateCw size={13} />} Refresh
+              {schedules.isFetching ? <Spinner /> : <RotateCw size={13} />} Refresh
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
-              onClick={() => runNow.mutate()}
-              disabled={runNow.isPending}
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                createSchedule.mutate({
+                  name: `schedule-${scheduleList.length + 1}`,
+                  kind: "interval",
+                  interval_hours: 24,
+                  enabled: false,
+                  retention_keep: 5,
+                  auto_prune: false,
+                  catch_up: "run",
+                })
+              }
+              disabled={createSchedule.isPending}
             >
-              {runNow.isPending ? <Spinner /> : <Play size={13} />} Run now
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => scheduleForm && saveSchedule.mutate(scheduleForm)}
-              disabled={!scheduleForm || !scheduleDirty || saveSchedule.isPending}
-            >
-              {saveSchedule.isPending ? <Spinner /> : null} Save schedule
+              {createSchedule.isPending ? <Spinner /> : <Plus size={13} />} Add schedule
             </button>
           </div>
         </div>
 
-        {schedule.isLoading || !scheduleForm ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-[10.5px]">
+          <span className="flex items-center gap-1.5">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                schedulerState?.running
+                  ? "bg-[var(--success)]"
+                  : "bg-[var(--danger)]"
+              }`}
+            />
+            <span className="faint">
+              {schedulerState?.running ? "scheduler worker running" : "scheduler worker stopped"}
+              {schedulerState?.lock_contended ? " · lock held by another process" : ""}
+              {schedulerState?.pending_jobs?.length
+                ? ` · ${schedulerState.pending_jobs.length} run in flight`
+                : ""}
+            </span>
+          </span>
+          {schedulerState?.last_error ? (
+            <span className="text-[var(--danger)]">{schedulerState.last_error}</span>
+          ) : null}
+        </div>
+
+        {schedules.isLoading ? (
           <Skeleton className="h-32" />
-        ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-            <div className="space-y-3">
-              <label className="flex items-start gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                  checked={scheduleForm.enabled}
-                  onChange={(event) => patchForm({ enabled: event.target.checked })}
-                />
-                <span>
-                  <span className="block text-[12.5px] font-medium text-[var(--text)]">
-                    Enable scheduled backups
-                  </span>
-                  <span className="muted block text-[10.5px]">
-                    One worker queue; a due run waits if a backup or restore is already active.
-                  </span>
-                </span>
-              </label>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="muted mb-1.5 block text-[12px]">Interval</span>
-                  <select
-                    className="select"
-                    value={scheduleForm.interval_hours}
-                    onChange={(event) =>
-                      patchForm({ interval_hours: Number(event.target.value) })
-                    }
-                  >
-                    {[1, 3, 6, 12, 24, 48, 72, 168].map((hours) => (
-                      <option key={hours} value={hours}>
-                        {hours < 24
-                          ? `Every ${hours} hour${hours === 1 ? "" : "s"}`
-                          : hours === 24
-                            ? "Every day"
-                            : hours === 48
-                              ? "Every 2 days"
-                              : hours === 72
-                                ? "Every 3 days"
-                                : "Every 7 days"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="muted mb-1.5 block text-[12px]">
-                    Keep verified dumps
-                  </span>
-                  <input
-                    type="number"
-                    className="input"
-                    min={1}
-                    max={50}
-                    value={scheduleForm.retention_keep}
-                    onChange={(event) =>
-                      patchForm({
-                        retention_keep: Math.max(1, Math.min(50, Number(event.target.value) || 1)),
-                      })
-                    }
-                  />
-                </label>
-              </div>
-
-              <label className="flex items-start gap-2.5 text-[11.5px]">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                  checked={scheduleForm.auto_prune}
-                  onChange={(event) => patchForm({ auto_prune: event.target.checked })}
-                />
-                <span>
-                  Apply retention automatically after a <strong>checksum-verified</strong>{" "}
-                  scheduled backup
-                </span>
-              </label>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => previewRetention.mutate(scheduleForm.retention_keep)}
-                  disabled={previewRetention.isPending}
+        ) : scheduleList.length ? (
+          <div className="space-y-4">
+            {scheduleList.map((schedule) => {
+              const form = scheduleForms[schedule.id];
+              if (!form) return null;
+              const dirty = scheduleDirty.has(schedule.id);
+              const pending =
+                runNow.isPending || skipNext.isPending || saveSchedule.isPending || deleteSchedule.isPending;
+              return (
+                <div
+                  key={schedule.id}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)]/40 p-3 sm:p-4"
                 >
-                  {previewRetention.isPending ? <Spinner /> : <ShieldAlert size={13} />}
-                  Preview retention
-                </button>
-                <span className="faint text-[10px]">
-                  Preview is read-only. Applying requires the typed token PRUNE.
-                </span>
-              </div>
-
-              <InlineNote tone="warn">
-                Retention only deletes dumps with a matching verified SHA-256 sidecar, only
-                inside the backups folder, and never the newest verified dump or an unverified
-                one. Oracle, the container and the named volume are untouched.
-              </InlineNote>
-            </div>
-
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
-              <div className="space-y-2.5 text-[11.5px]">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="muted">Next run</span>
-                  <span className="mono text-right text-[11px]">{nextRun}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="muted">Last run</span>
-                  <span className="text-right">
-                    {liveSchedule?.last_run_at
-                      ? `${timeAgo(liveSchedule.last_run_at)} · ${fmtDate(liveSchedule.last_run_at)}`
-                      : "never"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="muted">Last result</span>
-                  <span className="flex items-center gap-2 text-right">
-                    <Badge
-                      tone={
-                        liveSchedule?.last_status === "succeeded"
-                          ? "success"
-                          : liveSchedule?.last_status === "failed"
-                            ? "danger"
-                            : liveSchedule?.last_status
-                              ? "warn"
-                              : "neutral"
-                      }
-                    >
-                      {liveSchedule?.last_status ?? "none"}
-                    </Badge>
-                    {liveSchedule?.last_finished_at ? (
-                      <span className="faint text-[10px]">
-                        {timeAgo(liveSchedule.last_finished_at)}
-                      </span>
-                    ) : null}
-                  </span>
-                </div>
-                <div className="border-t border-[var(--border)] pt-2">
-                  <div className="muted mb-1">Last summary</div>
-                  <div className="text-[11px] leading-relaxed">
-                    {liveSchedule?.last_summary ?? "No scheduled run recorded yet."}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-2">
-                  <span className="muted">Scheduler</span>
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        schedulerState?.running
-                          ? "bg-[var(--success)]"
-                          : "bg-[var(--danger)]"
-                      }`}
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <input
+                      className="input h-8 w-44 text-[12px]"
+                      value={form.name}
+                      onChange={(event) => patchForm(schedule.id, { name: event.target.value })}
+                      aria-label={`Schedule name for ${schedule.name}`}
                     />
-                    <span className="faint text-[10px]">
-                      {schedulerState?.running ? "worker running" : "worker stopped"}
-                      {schedulerState?.pending_job_id
-                        ? ` · ${schedulerState.pending_job_id}`
-                        : ""}
-                    </span>
-                  </span>
-                </div>
-                {schedulerState?.last_error ? (
-                  <div className="text-[10.5px] text-[var(--danger)]">
-                    {schedulerState.last_error}
+                    <Badge tone={schedule.enabled ? "success" : "neutral"}>
+                      {schedule.enabled ? "enabled" : "paused"}
+                    </Badge>
+                    <span className="faint text-[10px]">{describeRule(schedule)}</span>
+                    <span className="flex-1" />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => runNow.mutate(schedule.id)}
+                      disabled={pending}
+                      title="Queue a backup now through this schedule"
+                    >
+                      {runNow.isPending ? <Spinner /> : <Play size={13} />} Run now
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => skipNext.mutate(schedule.id)}
+                      disabled={pending || !schedule.next_run_at}
+                      title="Move the next run to the following occurrence"
+                    >
+                      <SkipForward size={13} /> Skip next
+                    </button>
+                    {confirmDelete === schedule.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => deleteSchedule.mutate(schedule.id)}
+                          disabled={deleteSchedule.isPending}
+                        >
+                          {deleteSchedule.isPending ? <Spinner /> : <Trash2 size={13} />} Confirm delete
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setConfirmDelete(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setConfirmDelete(schedule.id)}
+                        disabled={pending}
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    )}
                   </div>
-                ) : null}
-                <div className="border-t border-[var(--border)] pt-2 text-[10.5px]">
-                  Retain <strong>{scheduleForm.retention_keep}</strong> verified dump
-                  {scheduleForm.retention_keep === 1 ? "" : "s"}
-                  {scheduleForm.auto_prune ? " · auto-apply enabled" : " · auto-apply off"}
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+                    <div className="space-y-3">
+                      <label className="flex items-start gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2.5">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                          checked={form.enabled}
+                          onChange={(event) => patchForm(schedule.id, { enabled: event.target.checked })}
+                        />
+                        <span>
+                          <span className="block text-[12.5px] font-medium text-[var(--text)]">
+                            Enable scheduled backups
+                          </span>
+                          <span className="muted block text-[10.5px]">
+                            One worker queue; a due run waits if a backup or restore is already active.
+                          </span>
+                        </span>
+                      </label>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="block">
+                          <span className="muted mb-1.5 block text-[12px]">Rule</span>
+                          <select
+                            className="select"
+                            value={form.kind}
+                            onChange={(event) =>
+                              patchForm(schedule.id, { kind: event.target.value as ScheduleKind })
+                            }
+                          >
+                            <option value="interval">Interval</option>
+                            <option value="daily">Daily at a time</option>
+                            <option value="weekly">Weekly on weekdays</option>
+                          </select>
+                        </label>
+                        {form.kind === "interval" ? (
+                          <label className="block">
+                            <span className="muted mb-1.5 block text-[12px]">Interval</span>
+                            <select
+                              className="select"
+                              value={form.interval_hours}
+                              onChange={(event) =>
+                                patchForm(schedule.id, { interval_hours: Number(event.target.value) })
+                              }
+                            >
+                              {[1, 3, 6, 12, 24, 48, 72, 168].map((hours) => (
+                                <option key={hours} value={hours}>
+                                  {hours < 24
+                                    ? `Every ${hours} hour${hours === 1 ? "" : "s"}`
+                                    : hours === 24
+                                      ? "Every day"
+                                      : hours === 48
+                                        ? "Every 2 days"
+                                        : hours === 72
+                                          ? "Every 3 days"
+                                          : "Every 7 days"}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <label className="block">
+                            <span className="muted mb-1.5 block text-[12px]">Run at (UTC)</span>
+                            <input
+                              type="time"
+                              className="input"
+                              value={form.run_at}
+                              onChange={(event) => patchForm(schedule.id, { run_at: event.target.value })}
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {form.kind === "weekly" ? (
+                        <div>
+                          <span className="muted mb-1.5 block text-[12px]">Weekdays</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, day) => {
+                              const active = form.days_of_week.includes(day);
+                              return (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  className={`btn btn-sm ${active ? "btn-primary" : "btn-secondary"}`}
+                                  onClick={() =>
+                                    patchForm(schedule.id, {
+                                      days_of_week: active
+                                        ? form.days_of_week.filter((item) => item !== day)
+                                        : [...form.days_of_week, day].sort(),
+                                    })
+                                  }
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="block">
+                          <span className="muted mb-1.5 block text-[12px]">
+                            Keep verified dumps
+                          </span>
+                          <input
+                            type="number"
+                            className="input"
+                            min={1}
+                            max={50}
+                            value={form.retention_keep}
+                            onChange={(event) =>
+                              patchForm(schedule.id, {
+                                retention_keep: Math.max(1, Math.min(50, Number(event.target.value) || 1)),
+                              })
+                            }
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="muted mb-1.5 block text-[12px]">After downtime</span>
+                          <select
+                            className="select"
+                            value={form.catch_up}
+                            onChange={(event) =>
+                              patchForm(schedule.id, { catch_up: event.target.value as CatchUpMode })
+                            }
+                          >
+                            <option value="run">Run the missed backup once</option>
+                            <option value="skip">Skip to the next occurrence</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 text-[11.5px]">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                          checked={form.auto_prune}
+                          onChange={(event) =>
+                            patchForm(schedule.id, { auto_prune: event.target.checked })
+                          }
+                        />
+                        <span>
+                          Apply retention automatically after a <strong>checksum-verified</strong>{" "}
+                          scheduled backup
+                        </span>
+                      </label>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => saveSchedule.mutate({ id: schedule.id, payload: formPayload(form) })}
+                          disabled={!dirty || pending}
+                        >
+                          {saveSchedule.isPending ? <Spinner /> : null} Save schedule
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => previewRetention.mutate(form.retention_keep)}
+                          disabled={previewRetention.isPending}
+                        >
+                          {previewRetention.isPending ? <Spinner /> : <ShieldAlert size={13} />}
+                          Preview retention
+                        </button>
+                        <span className="faint text-[10px]">
+                          Preview is read-only. Applying requires the typed token PRUNE.
+                        </span>
+                      </div>
+
+                      <InlineNote tone="warn">
+                        Retention only deletes dumps with a matching verified SHA-256 sidecar, only
+                        inside the backups folder, and never the newest verified dump or an
+                        unverified one. Oracle, the container and the named volume are untouched.
+                      </InlineNote>
+                    </div>
+
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
+                      <div className="space-y-2.5 text-[11.5px]">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="muted">Next run</span>
+                          <span className="mono text-right text-[11px]">{nextRunLabel(schedule)}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="muted">Catch-up</span>
+                          <span className="text-right">
+                            {schedule.catch_up === "skip" ? "skip missed runs" : "run once after downtime"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="muted">Last run</span>
+                          <span className="text-right">
+                            {schedule.last_run_at
+                              ? `${timeAgo(schedule.last_run_at)} · ${fmtDate(schedule.last_run_at)}`
+                              : "never"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="muted">Last result</span>
+                          <span className="flex items-center gap-2 text-right">
+                            <Badge
+                              tone={
+                                schedule.last_status === "succeeded"
+                                  ? "success"
+                                  : schedule.last_status === "failed"
+                                    ? "danger"
+                                    : schedule.last_status
+                                      ? "warn"
+                                      : "neutral"
+                              }
+                            >
+                              {schedule.last_status ?? "none"}
+                            </Badge>
+                            {schedule.last_finished_at ? (
+                              <span className="faint text-[10px]">
+                                {timeAgo(schedule.last_finished_at)}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                        <div className="border-t border-[var(--border)] pt-2">
+                          <div className="muted mb-1">Last summary</div>
+                          <div className="text-[11px] leading-relaxed">
+                            {schedule.last_summary ?? "No scheduled run recorded yet."}
+                          </div>
+                        </div>
+                        <div className="border-t border-[var(--border)] pt-2 text-[10.5px]">
+                          Retain <strong>{form.retention_keep}</strong> verified dump
+                          {form.retention_keep === 1 ? "" : "s"}
+                          {form.auto_prune ? " · auto-apply enabled" : " · auto-apply off"}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })}
           </div>
+        ) : (
+          <EmptyState
+            icon={<CalendarClock size={22} />}
+            title="No schedules yet"
+            description="Add a schedule to run verified backups on an interval, daily or weekly rule."
+          />
         )}
       </Card>
 

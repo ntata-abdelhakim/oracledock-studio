@@ -12,7 +12,7 @@ suite, logical backup/restore, and operator scripts.
 > export/import round trip into a separate schema. The local web console adds
 > live monitoring, schema/data browsing, a guarded SQL workbench, lifecycle
 > operations, backup/restore, acceptance checks and log tails. A 17-check
-> Playwright suite, a read-only `doctor.ps1` preflight, six ADRs and a threat
+> Playwright suite, a read-only `doctor.ps1` preflight, seven ADRs and a threat
 > model are included. See
 > [docs/TESTING.md](docs/TESTING.md#runtime-results-2026-11-16),
 > [docs/APP.md](docs/APP.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
@@ -34,9 +34,9 @@ suite, logical backup/restore, and operator scripts.
 | Restore | Non-destructive import into `ORACLEDOCK_DEMO_RESTORE` |
 | Operator UX | PowerShell 5.1 scripts with preflight checks and meaningful exit codes |
 | Console | React + FastAPI local UI on `127.0.0.1:8090`: monitoring, schema/data browser, SELECT-only workbench, operations, backups, acceptance tests, logs |
-| Browser proof | 11 Playwright checks against the live console; no lifecycle, backup or restore action executed |
+| Browser proof | 17 Playwright checks against the live console; no lifecycle, backup or restore action executed |
 | Preflight | Read-only `scripts/doctor.ps1` with PASS/WARN/FAIL evidence and no destructive suggestions |
-| Decisions | Six ADRs and a one-page threat model in `docs/` |
+| Decisions | Seven ADRs and a one-page threat model in `docs/` |
 
 ## Repository layout
 
@@ -137,7 +137,7 @@ Console checks (no database changes):
 
 ```powershell
 Push-Location apps\studio\backend
-..\..\..\.venv\Scripts\python.exe -m pytest -q   # 89 passed
+..\..\..\.venv\Scripts\python.exe -m pytest -q   # 99 passed
 Pop-Location
 Push-Location apps\studio\frontend
 npm run build                                    # tsc + vite production build
@@ -147,7 +147,7 @@ Pop-Location
 .\scripts\e2e.ps1                                # 17 Playwright checks; console must be running
 ```
 
-Latest evidence: **89 backend tests**, **17/17 browser checks**, and
+Latest evidence: **99 backend tests**, **17/17 browser checks**, and
 preflight **12 PASS · 1 WARN · 0 FAIL**. The browser suite does not start, stop,
 back up or restore anything.
 

@@ -176,46 +176,72 @@ def test_audit_endpoint_filters_and_reports_chain_state(client: TestClient) -> N
     assert isinstance(payload["events"], list)
 
 
-def test_backup_schedule_api_round_trip(client: TestClient) -> None:
-    response = client.get("/api/backups/schedule")
+def test_backup_schedules_api_round_trip(client: TestClient) -> None:
+    response = client.get("/api/backups/schedules")
     assert response.status_code == 200
     body = response.json()
-    assert "schedule" in body and "scheduler" in body
-    assert body["schedule"]["interval_hours"] >= 1
+    assert "schedules" in body and "scheduler" in body
+    assert isinstance(body["schedules"], list)
 
-    enabled = client.put(
-        "/api/backups/schedule",
+    created = client.post(
+        "/api/backups/schedules",
         json={
+            "name": "api-test-schedule",
+            "kind": "daily",
+            "run_at": "03:30",
             "enabled": True,
-            "interval_hours": 6,
             "retention_keep": 3,
             "auto_prune": False,
+            "catch_up": "skip",
         },
     )
-    assert enabled.status_code == 200
-    schedule = enabled.json()["schedule"]
-    assert schedule["enabled"] is True
-    assert schedule["interval_hours"] == 6
-    assert schedule["retention_keep"] == 3
-    assert schedule["next_run_at"] is not None
+    assert created.status_code == 200
+    schedule = created.json()["schedule"]
+    schedule_id = schedule["id"]
+    try:
+        assert schedule["name"] == "api-test-schedule"
+        assert schedule["kind"] == "daily"
+        assert schedule["run_at"] == "03:30"
+        assert schedule["enabled"] is True
+        assert schedule["retention_keep"] == 3
+        assert schedule["catch_up"] == "skip"
+        assert schedule["next_run_at"] is not None
 
-    invalid = client.put(
-        "/api/backups/schedule",
-        json={"enabled": True, "interval_hours": 0, "retention_keep": 3},
-    )
-    assert invalid.status_code == 422
+        updated = client.put(
+            f"/api/backups/schedules/{schedule_id}",
+            json={"enabled": False, "retention_keep": 4},
+        )
+        assert updated.status_code == 200
+        saved = updated.json()["schedule"]
+        assert saved["enabled"] is False
+        assert saved["retention_keep"] == 4
+        assert saved["next_run_at"] is None
 
-    paused = client.put(
-        "/api/backups/schedule",
-        json={
-            "enabled": False,
-            "interval_hours": 6,
-            "retention_keep": 3,
-            "auto_prune": False,
-        },
-    )
-    assert paused.status_code == 200
-    assert paused.json()["schedule"]["next_run_at"] is None
+        skipped = client.post(f"/api/backups/schedules/{schedule_id}/skip")
+        assert skipped.status_code == 200
+
+        duplicate = client.post(
+            "/api/backups/schedules",
+            json={"name": "api-test-schedule"},
+        )
+        assert duplicate.status_code == 409
+
+        invalid = client.post(
+            "/api/backups/schedules",
+            json={"kind": "weekly", "enabled": True},
+        )
+        assert invalid.status_code == 400
+
+        missing = client.put(
+            "/api/backups/schedules/999999",
+            json={"enabled": True},
+        )
+        assert missing.status_code == 404
+    finally:
+        client.delete(f"/api/backups/schedules/{schedule_id}")
+
+    gone = client.get("/api/backups/schedules")
+    assert all(item["id"] != schedule_id for item in gone.json()["schedules"])
 
 
 def _make_dump(directory, name: str, age_minutes: int) -> None:

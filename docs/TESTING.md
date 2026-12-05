@@ -174,34 +174,39 @@ are still detectable only by comparing `chain_head` with an external copy. If
 the key file is lost, existing signatures remain verifiable from the stored
 public key but new events are unsigned and verification flags the gap.
 
-## Milestone 5 verification (2026-12-04)
+## Milestone 5 verification (2026-12-04, scheduler hardened 2026-12-05)
 
-Milestone 5 adds a persisted interval schedule, run-now, overlap protection and
-guarded dump retention. Scheduling reuses the existing verified backup job;
-retention only removes `.dmp` files (plus their sidecar and matching log) whose
-SHA-256 sidecar still verifies.
+Milestone 5 adds persisted named schedules, run-now, skip-next, overlap
+protection, catch-up policy, a cross-process scheduler lock and guarded dump
+retention. Scheduling reuses the existing verified backup job; retention only
+removes `.dmp` files (plus their sidecar and matching log) whose SHA-256
+sidecar still verifies. The original single interval row migrated to a
+`backup_schedules` table as a schedule named `default`.
 
 | Run | Command | Result |
 |---|---|---|
-| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 89 passed |
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 99 passed |
 | Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
-| Schedule/retention browser check | `npx playwright test -g "backup schedule"` | 1 passed; save/pause, preview dialog, no dump mutation |
+| Schedule/retention browser check | `npx playwright test -g "backup schedules"` | 1 passed; enable/pause, preview dialog, no dump mutation |
 | Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
-| Live manual schedule run | `POST /api/backups/schedule/run` | Job succeeded, produced `oracledock_demo_20261204T160055Z.dmp` (700,416 bytes) with checksum |
-| Live schedule reconciliation | `GET /api/backups/schedule` | `last_status=succeeded`, `last_finished_at` set, `next_run_at` advanced, scheduler running |
+| Live manual schedule run | `POST /api/backups/schedules/{id}/run` | Job succeeded, produced `oracledock_demo_20261204T160055Z.dmp` (700,416 bytes) with checksum |
+| Live schedule reconciliation | `GET /api/backups/schedules` | `last_status=succeeded`, `last_finished_at` set, `next_run_at` advanced, scheduler running, lock free |
 | Live retention preview | `POST /api/backups/retention/preview` | keep 5, 7 verified dumps, 2 delete candidates (1.25 MB), 0 protected |
 | Live audit verification | `GET /api/audit/verify` | `valid=true`, `chain_valid=true`, `signatures_valid=true`, 30 checked / 28 signed / 2 legacy |
-| Read-only preflight | `scripts/doctor.ps1` | 12 PASS · 1 WARN · 0 FAIL (disk headroom 9.66 GB, below the 10 GB guard) |
+| Read-only preflight | `scripts/doctor.ps1` | 12 PASS · 1 WARN · 0 FAIL (disk headroom 2.45 GB, below the 10 GB guard) |
 
-`test_backup_schedule.py` covers schedule persistence and validation, retention
-preview protection for unverified dumps, deletion of only verified dumps,
-refusal to delete the last verified dump, checksum-mismatch protection,
-scheduler firing and next-run advance, reconciliation after a failed backup,
-verified auto-prune, and run-now overlap rejection. API tests cover the
-schedule round trip, range validation, preview and confirmed `PRUNE` apply.
-The browser test saves and pauses the schedule and opens the read-only preview
-without applying it; live retention apply was deliberately not executed so the
-archive evidence stays intact.
+`test_backup_schedule.py` covers schedule persistence and validation for all
+three rule kinds (interval, daily, weekly), next-occurrence computation,
+catch-up `run`/`skip` policies, skip-next, cross-process lock exclusivity and
+foreign-lock respect, a second due schedule waiting while busy, verified-only
+deletion, refusal to delete the last verified dump, checksum-mismatch
+protection, scheduler firing and next-run advance, reconciliation after a
+failed backup, verified auto-prune and run-now overlap/cadence behaviour. API
+tests cover schedule CRUD, duplicate-name 409, unknown-id 404, range
+validation, preview and confirmed `PRUNE` apply. The browser test enables and
+pauses a schedule and opens the read-only preview without applying it; live
+retention apply was deliberately not executed so the archive evidence stays
+intact.
 
 ## Environment variables
 

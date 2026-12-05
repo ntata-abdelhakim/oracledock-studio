@@ -19,7 +19,7 @@ read-only, secrets stay in `.env`, and the legacy containers are only inspected.
 | SQL workbench | CodeMirror editor, `Ctrl+Enter`, SELECT-only guard, row cap, query history |
 | Operations | Start, stop, restart, force-recreate; typed confirmation tokens; live job console; audit trail |
 | Audit trail | Hash-chained, Ed25519-signed event history; chain verification, filters, signed bundle export |
-| Backups & restore | Dump inventory with re-verified SHA-256, download, non-destructive per-table restore proof, verification logs, persisted schedule and safe dump retention |
+| Backups & restore | Dump inventory with re-verified SHA-256, download, non-destructive per-table restore proof, verification logs, named schedules and safe dump retention |
 | Test center | Six live acceptance checks, safe suite, full 19-test gate, recent runs |
 | Logs | Container log tail and newest restore transcript, auto-refresh, download |
 | Settings | Connection tester, redacted runtime environment, paths, safety guarantees, theme |
@@ -91,8 +91,10 @@ recorded in the audit table.
 - **Typed tokens** — stop/restart/recreate/full-gate/restore/retention require
   `STOP`, `RESTART`, `RECREATE`, `FULL`, `RESTORE`, `PRUNE` respectively. Tokens
   are validated server-side.
-- **Bounded backup retention** — the schedule stores only `enabled`,
-  `interval_hours` (1–168), `retention_keep` (1–50) and `auto_prune` in SQLite.
+- **Bounded backup retention** — named schedules in `backup_schedules` carry
+  `kind` (`interval` 1–168 h, `daily` at a UTC time, `weekly` on chosen
+  weekdays), `enabled`, `retention_keep` (1–50), `auto_prune` and `catch_up`
+  (`run`/`skip`) in SQLite.
   Retention deletes only dump files whose `.sha256` sidecar still verifies, only
   inside the configured backups folder, and never the newest verified dump or an
   unverified/read-only/unreadable one. It recomputes the plan immediately before
@@ -186,7 +188,7 @@ Pop-Location
 | SQL Workbench | `/sql` | PL/SQL dialect editor, history, capped results, error surface |
 | Operations | `/operations` | Lifecycle actions, confirmation dialogs, live console, legacy view |
 | Audit Trail | `/audit` | Chain and signature verification, signing-key fingerprint, action/status/time filters, event detail, signed bundle export |
-| Backups & Restore | `/backups` | Dump table with checksum state, download, restore, per-table manifests, verification logs, interval schedule with run-now and guarded retention preview/apply |
+| Backups & Restore | `/backups` | Dump table with checksum state, download, restore, per-table manifests, verification logs, named backup schedules (interval/daily/weekly) with run-now, skip-next and guarded retention preview/apply |
 | Test Center | `/tests` | 6 acceptance checks, safe/full suites, recent runs |
 | Logs | `/logs` | Container/restore tabs, tail size, pause, download |
 | Settings | `/settings` | Connection test, redacted env, paths, safety rules, theme |
@@ -228,9 +230,12 @@ A full gallery: `overview.png`, `schema.png`, `data-browser.png`,
 | GET | `/api/backups` | Dumps + restore logs |
 | POST | `/api/backups/run` | Data Pump export |
 | POST | `/api/backups/restore` | Restore dump |
-| GET | `/api/backups/schedule` | Persisted schedule + scheduler thread state |
-| PUT | `/api/backups/schedule` | Enable/pause and set interval, keep count, auto-prune |
-| POST | `/api/backups/schedule/run` | Queue the scheduled backup path immediately |
+| GET | `/api/backups/schedules` | Named schedules + scheduler worker state |
+| POST | `/api/backups/schedules` | Create schedule (interval/daily/weekly rule) |
+| PUT | `/api/backups/schedules/{id}` | Update rule, retention, catch-up |
+| DELETE | `/api/backups/schedules/{id}` | Delete schedule |
+| POST | `/api/backups/schedules/{id}/run` | Queue the scheduled backup path immediately |
+| POST | `/api/backups/schedules/{id}/skip` | Skip the next occurrence |
 | POST | `/api/backups/retention/preview` | Read-only retention plan (`.dmp` delete/protected lists) |
 | POST | `/api/backups/retention/apply` | Apply retention after typed `PRUNE` confirmation |
 | GET | `/api/backups/logs?name=` | Restore transcript tail |
@@ -257,7 +262,7 @@ apps/studio/backend/
 │   ├── docker_state.py  # read-only Docker queries + log tails
 │   ├── service.py       # status aggregation (cached)
 │   ├── jobs.py          # queue, worker, cancellation, wrapper invocation
-│   ├── scheduler.py     # interval backup loop, overlap guard, verified auto-prune
+│   ├── scheduler.py     # multi-schedule rule engine, cross-process lock, verified auto-prune
 │   ├── backups.py       # dump inventory, restore logs, validation, retention
 │   ├── evidence.py      # acceptance checks from docs/evidence
 │   └── routers/         # status, schema, jobs, settings

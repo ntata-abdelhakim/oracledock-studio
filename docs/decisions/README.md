@@ -12,6 +12,7 @@ They describe why the system is built this way, not how to use it.
 | [004](ADR-004-legacy-containers-read-only.md) | Pre-existing containers are inspected, never managed |
 | [005](ADR-005-no-destructive-primitives.md) | No destructive Docker primitive is exposed anywhere |
 | [006](ADR-006-scheduled-backups-and-retention.md) | Scheduled backups reuse the verified job path; retention deletes only proven dumps |
+| [007](ADR-007-multi-schedule-rules-and-lock.md) | Multiple named schedules with interval/daily/weekly rules, catch-up policy and a cross-process lock |
 
 The records are deliberately small. If a future change reverses one of them,
 add a new ADR rather than rewriting history.

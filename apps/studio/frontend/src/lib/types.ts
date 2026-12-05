@@ -189,23 +189,48 @@ export interface RestoreLog {
   manifest: RestoreManifest | null;
 }
 
+export type ScheduleKind = "interval" | "daily" | "weekly";
+export type CatchUpMode = "run" | "skip";
+
 export interface BackupSchedule {
-  enabled: boolean;
+  id: number;
+  name: string;
+  kind: ScheduleKind;
   interval_hours: number;
+  run_at: string | null;
+  days_of_week: number[];
+  enabled: boolean;
   retention_keep: number;
   auto_prune: boolean;
+  catch_up: CatchUpMode;
   next_run_at: string | null;
   last_run_at: string | null;
   last_finished_at: string | null;
   last_status: string | null;
   last_job_id: string | null;
   last_summary: string | null;
+  created_at: string;
   updated_at: string;
+}
+
+export interface SchedulePayload {
+  name?: string;
+  kind?: ScheduleKind;
+  interval_hours?: number;
+  run_at?: string | null;
+  days_of_week?: number[];
+  enabled?: boolean;
+  retention_keep?: number;
+  auto_prune?: boolean;
+  catch_up?: CatchUpMode;
+  next_run_at?: string | null;
 }
 
 export interface SchedulerState {
   running: boolean;
+  pending_jobs: { job_id: string; schedule_id: number; schedule: string }[];
   pending_job_id: string | null;
+  lock_contended: boolean;
   last_error: string | null;
 }
 

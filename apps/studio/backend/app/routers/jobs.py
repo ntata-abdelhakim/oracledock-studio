@@ -31,10 +31,16 @@ class BackupRestoreRequest(BaseModel):
 
 
 class ScheduleRequest(BaseModel):
-    enabled: bool = False
-    interval_hours: int = Field(24, ge=1, le=168)
-    retention_keep: int = Field(5, ge=1, le=50)
-    auto_prune: bool = False
+    name: str | None = None
+    kind: Literal["interval", "daily", "weekly"] | None = None
+    interval_hours: int | None = Field(None, ge=1, le=168)
+    run_at: str | None = None
+    days_of_week: list[int] | None = None
+    enabled: bool | None = None
+    retention_keep: int | None = Field(None, ge=1, le=50)
+    auto_prune: bool | None = None
+    catch_up: Literal["run", "skip"] | None = None
+    next_run_at: str | None = None
 
 
 class RetentionRequest(BaseModel):
@@ -144,61 +150,163 @@ def get_backup_logs(
     return {"logs": backups.restore_logs()}
 
 
-@router.get("/backups/schedule")
-def get_backup_schedule() -> dict:
+def _schedule_payload(payload: ScheduleRequest) -> dict:
     return {
-        "schedule": store.get_backup_schedule(),
+        key: value
+        for key, value in payload.model_dump(exclude_unset=True).items()
+        if value is not None or key in {"run_at", "next_run_at"}
+    }
+
+
+def _validate_effective(schedule: dict) -> None:
+    "Validate the merged schedule state, not just the fields being changed."
+    kind = schedule.get("kind") or "interval"
+    if kind in {"daily", "weekly"} and not schedule.get("run_at"):
+        raise scheduler.SchedulerError("run_at is required for daily and weekly schedules")
+    if kind == "weekly" and not schedule.get("days_of_week"):
+        raise scheduler.SchedulerError("days_of_week is required for weekly schedules")
+
+
+def _resolve_next_run(schedule: dict, enabled: bool, explicit: str | None) -> str | None:
+    if explicit is not None:
+        parsed = scheduler.parse_ts(explicit)
+        return scheduler.iso_utc(parsed) if parsed else None
+    if not enabled:
+        return None
+    current = datetime.now(timezone.utc)
+    nxt = scheduler.next_occurrence(schedule, current)
+    return scheduler.iso_utc(nxt) if nxt else None
+
+
+@router.get("/backups/schedules")
+def list_backup_schedules() -> dict:
+    return {
+        "schedules": store.list_backup_schedules(),
         "scheduler": scheduler.manager.status(),
     }
 
 
-@router.put("/backups/schedule")
-def update_backup_schedule(payload: ScheduleRequest) -> dict:
-    current = store.get_backup_schedule()
-    now = datetime.now(timezone.utc)
-    next_run = current["next_run_at"]
-    due = scheduler.parse_ts(next_run)
-    if payload.enabled:
-        if (
-            not current["enabled"]
-            or payload.interval_hours != current["interval_hours"]
-            or due is None
-            or due <= now
-        ):
-            next_run = scheduler.compute_next_run(payload.interval_hours, now)
-    else:
-        next_run = None
-
-    updated = store.update_backup_schedule(
-        enabled=payload.enabled,
-        interval_hours=payload.interval_hours,
-        retention_keep=payload.retention_keep,
-        auto_prune=payload.auto_prune,
-        next_run_at=next_run,
+@router.post("/backups/schedules")
+def create_backup_schedule(payload: ScheduleRequest) -> dict:
+    fields = _schedule_payload(payload)
+    fields.setdefault("enabled", False)
+    try:
+        cleaned = scheduler.validate_schedule_fields(fields)
+        schedule = store.create_backup_schedule(cleaned)
+    except scheduler.SchedulerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        if "UNIQUE" in str(exc).upper():
+            raise HTTPException(status_code=409, detail="Schedule name already exists")
+        raise
+    try:
+        _validate_effective(schedule)
+    except scheduler.SchedulerError as exc:
+        store.delete_backup_schedule(schedule["id"])
+        raise HTTPException(status_code=400, detail=str(exc))
+    if schedule["enabled"]:
+        nxt = _resolve_next_run(schedule, True, fields.get("next_run_at"))
+        schedule = store.update_backup_schedule(schedule["id"], next_run_at=nxt) or schedule
+    store.add_audit(
+        "backup.schedule",
+        "created",
+        f"{schedule['name']} · {schedule['kind']} · enabled={schedule['enabled']}",
     )
+    return {"schedule": schedule, "scheduler": scheduler.manager.status()}
+
+
+@router.put("/backups/schedules/{schedule_id}")
+def update_backup_schedule(schedule_id: int, payload: ScheduleRequest) -> dict:
+    current = store.get_backup_schedule(schedule_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Unknown schedule")
+    fields = _schedule_payload(payload)
+    try:
+        cleaned = scheduler.validate_schedule_fields(fields)
+    except scheduler.SchedulerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    merged = {**current, **cleaned}
+    enabled = merged["enabled"]
+    rule_changed = bool(
+        {"kind", "interval_hours", "run_at", "days_of_week"} & set(cleaned)
+    )
+    try:
+        _validate_effective(merged)
+    except scheduler.SchedulerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if "next_run_at" in cleaned:
+        nxt = cleaned["next_run_at"]
+    elif not enabled:
+        nxt = None
+    elif rule_changed or not current["next_run_at"] or (
+        scheduler.parse_ts(current["next_run_at"]) or datetime.max.replace(tzinfo=timezone.utc)
+    ) <= datetime.now(timezone.utc):
+        nxt = _resolve_next_run(merged, True, None)
+    else:
+        nxt = current["next_run_at"]
+
+    cleaned["next_run_at"] = nxt
+    try:
+        updated = store.update_backup_schedule(schedule_id, **cleaned)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        if "UNIQUE" in str(exc).upper():
+            raise HTTPException(status_code=409, detail="Schedule name already exists")
+        raise
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Unknown schedule")
     store.add_audit(
         "backup.schedule",
         "updated",
-        f"enabled={payload.enabled} · every {payload.interval_hours}h · "
-        f"keep {payload.retention_keep} · auto-prune={payload.auto_prune} · "
-        f"next={next_run or 'paused'}",
+        f"{updated['name']} · enabled={updated['enabled']} · "
+        f"{updated['kind']} · next={updated['next_run_at'] or 'paused'}",
     )
     return {"schedule": updated, "scheduler": scheduler.manager.status()}
 
 
-@router.post("/backups/schedule/run")
-def run_scheduled_backup() -> dict:
+@router.delete("/backups/schedules/{schedule_id}")
+def delete_backup_schedule(schedule_id: int) -> dict:
+    current = store.get_backup_schedule(schedule_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Unknown schedule")
+    store.delete_backup_schedule(schedule_id)
+    store.add_audit(
+        "backup.schedule",
+        "deleted",
+        f"{current['name']} · {current['kind']}",
+    )
+    return {"deleted": schedule_id, "scheduler": scheduler.manager.status()}
+
+
+@router.post("/backups/schedules/{schedule_id}/run")
+def run_scheduled_backup(schedule_id: int) -> dict:
     try:
-        job = scheduler.manager.run_now()
+        job = scheduler.manager.run_now(schedule_id)
     except scheduler.SchedulerError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except jobs.JobError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {
         "job": job,
-        "schedule": store.get_backup_schedule(),
+        "schedule": store.get_backup_schedule(schedule_id),
         "scheduler": scheduler.manager.status(),
     }
+
+
+@router.post("/backups/schedules/{schedule_id}/skip")
+def skip_scheduled_backup(schedule_id: int) -> dict:
+    try:
+        schedule = scheduler.manager.skip_next(schedule_id)
+    except scheduler.SchedulerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"schedule": schedule, "scheduler": scheduler.manager.status()}
 
 
 @router.post("/backups/retention/preview")

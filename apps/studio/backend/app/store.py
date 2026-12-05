@@ -206,18 +206,30 @@ def init_db() -> None:
                 status TEXT NOT NULL,
                 error TEXT
             );
-            CREATE TABLE IF NOT EXISTS backup_schedule (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                enabled INTEGER NOT NULL DEFAULT 0,
+            CREATE TABLE IF NOT EXISTS backup_schedules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                kind TEXT NOT NULL DEFAULT 'interval',
                 interval_hours INTEGER NOT NULL DEFAULT 24,
+                run_at TEXT,
+                days_of_week TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 0,
                 retention_keep INTEGER NOT NULL DEFAULT 5,
                 auto_prune INTEGER NOT NULL DEFAULT 0,
+                catch_up TEXT NOT NULL DEFAULT 'run',
                 next_run_at TEXT,
                 last_run_at TEXT,
                 last_finished_at TEXT,
                 last_status TEXT,
                 last_job_id TEXT,
                 last_summary TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scheduler_lock (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                owner TEXT NOT NULL DEFAULT '',
+                expires_at TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
             );
             """
@@ -235,10 +247,37 @@ def init_db() -> None:
         if "key_id" not in audit_columns:
             conn.execute("ALTER TABLE audit_events ADD COLUMN key_id TEXT")
         _ensure_audit_key(conn)
+        legacy = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='backup_schedule'"
+        ).fetchone()
+        if legacy:
+            row = conn.execute("SELECT * FROM backup_schedule WHERE id = 1").fetchone()
+            if row is not None:
+                conn.execute(
+                    "INSERT OR IGNORE INTO backup_schedules "
+                    "(name, kind, interval_hours, enabled, retention_keep, auto_prune, "
+                    " next_run_at, last_run_at, last_finished_at, last_status, "
+                    " last_job_id, last_summary, created_at, updated_at) "
+                    "VALUES ('default', 'interval', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        row["interval_hours"],
+                        row["enabled"],
+                        row["retention_keep"],
+                        row["auto_prune"],
+                        row["next_run_at"],
+                        row["last_run_at"],
+                        row["last_finished_at"],
+                        row["last_status"],
+                        row["last_job_id"],
+                        row["last_summary"],
+                        row["updated_at"],
+                        now(),
+                    ),
+                )
+            conn.execute("DROP TABLE backup_schedule")
         conn.execute(
-            "INSERT OR IGNORE INTO backup_schedule "
-            "(id, enabled, interval_hours, retention_keep, auto_prune, updated_at) "
-            "VALUES (1, 0, 24, 5, 0, ?)",
+            "INSERT OR IGNORE INTO scheduler_lock (id, owner, expires_at, updated_at) "
+            "VALUES (1, '', '', ?)",
             (now(),),
         )
         conn.execute(
@@ -315,10 +354,15 @@ def update_job(job_id: str, **fields: Any) -> None:
 
 
 SCHEDULE_FIELDS = {
-    "enabled",
+    "name",
+    "kind",
     "interval_hours",
+    "run_at",
+    "days_of_week",
+    "enabled",
     "retention_keep",
     "auto_prune",
+    "catch_up",
     "next_run_at",
     "last_run_at",
     "last_finished_at",
@@ -327,53 +371,148 @@ SCHEDULE_FIELDS = {
     "last_summary",
 }
 
+_BOOL_FIELDS = {"enabled", "auto_prune"}
+_INT_FIELDS = {"interval_hours", "retention_keep"}
 
-def get_backup_schedule() -> dict[str, Any]:
-    with _connect() as conn:
-        row = conn.execute("SELECT * FROM backup_schedule WHERE id = 1").fetchone()
-    if row is None:
-        return {
-            "enabled": False,
-            "interval_hours": 24,
-            "retention_keep": 5,
-            "auto_prune": False,
-            "next_run_at": None,
-            "last_run_at": None,
-            "last_finished_at": None,
-            "last_status": None,
-            "last_job_id": None,
-            "last_summary": None,
-            "updated_at": now(),
-        }
+
+def _schedule_row(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
-    data.pop("id", None)
     data["enabled"] = bool(data["enabled"])
     data["auto_prune"] = bool(data["auto_prune"])
+    raw_days = data.get("days_of_week") or ""
+    data["days_of_week"] = (
+        [int(part) for part in raw_days.split(",") if part.strip().isdigit()]
+        if raw_days
+        else []
+    )
     return data
 
 
-def update_backup_schedule(**fields: Any) -> dict[str, Any]:
+def list_backup_schedules() -> list[dict[str, Any]]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM backup_schedules ORDER BY id"
+        ).fetchall()
+    return [_schedule_row(row) for row in rows]
+
+
+def get_backup_schedule(schedule_id: int) -> dict[str, Any] | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM backup_schedules WHERE id = ?", (schedule_id,)
+        ).fetchone()
+    return _schedule_row(row) if row else None
+
+
+def _normalise_schedule_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in _BOOL_FIELDS:
+            values[key] = int(bool(value))
+        elif key in _INT_FIELDS:
+            values[key] = int(value)
+        elif key == "days_of_week":
+            values[key] = ",".join(str(int(day)) for day in sorted(set(value)))
+        else:
+            values[key] = value
+    return values
+
+
+def create_backup_schedule(fields: dict[str, Any]) -> dict[str, Any]:
+    values = _normalise_schedule_fields(fields)
+    values.setdefault("name", "schedule")
+    values.setdefault("kind", "interval")
+    values.setdefault("interval_hours", 24)
+    values.setdefault("retention_keep", 5)
+    values.setdefault("catch_up", "run")
+    values.setdefault("days_of_week", "")
+    values["enabled"] = int(bool(values.get("enabled", False)))
+    values["auto_prune"] = int(bool(values.get("auto_prune", False)))
+    values["created_at"] = now()
+    values["updated_at"] = now()
+    columns = ", ".join(values)
+    marks = ", ".join("?" for _ in values)
+    with _LOCK, _connect() as conn:
+        cursor = conn.execute(
+            f"INSERT INTO backup_schedules ({columns}) VALUES ({marks})",
+            list(values.values()),
+        )
+        schedule_id = cursor.lastrowid
+    schedule = get_backup_schedule(schedule_id)
+    if schedule is None:
+        raise RuntimeError("Schedule insert failed")
+    return schedule
+
+
+def update_backup_schedule(schedule_id: int, **fields: Any) -> dict[str, Any] | None:
     unknown = set(fields) - SCHEDULE_FIELDS
     if unknown:
         raise ValueError(f"Unknown schedule field(s): {', '.join(sorted(unknown))}")
     if not fields:
-        return get_backup_schedule()
-    values: dict[str, Any] = {}
-    for key, value in fields.items():
-        if key in {"enabled", "auto_prune"}:
-            values[key] = int(bool(value))
-        elif key in {"interval_hours", "retention_keep"}:
-            values[key] = int(value)
-        else:
-            values[key] = value
+        return get_backup_schedule(schedule_id)
+    values = _normalise_schedule_fields(fields)
     values["updated_at"] = now()
     columns = ", ".join(f"{key} = ?" for key in values)
     with _LOCK, _connect() as conn:
-        conn.execute(
-            f"UPDATE backup_schedule SET {columns} WHERE id = 1",
-            list(values.values()),
+        cursor = conn.execute(
+            f"UPDATE backup_schedules SET {columns} WHERE id = ?",
+            list(values.values()) + [schedule_id],
         )
-    return get_backup_schedule()
+        if cursor.rowcount == 0:
+            return None
+    return get_backup_schedule(schedule_id)
+
+
+def delete_backup_schedule(schedule_id: int) -> bool:
+    with _LOCK, _connect() as conn:
+        cursor = conn.execute(
+            "DELETE FROM backup_schedules WHERE id = ?", (schedule_id,)
+        )
+        return cursor.rowcount > 0
+
+
+def acquire_scheduler_lock(owner: str, ttl_seconds: int = 90) -> bool:
+    """Cross-process scheduler lock backed by a single SQLite row.
+
+    The UPDATE is serialised by BEGIN IMMEDIATE, so two console processes
+    cannot both hold the lock. An expired lock is claimable by anyone.
+    """
+    stamp = now()
+    expires = (
+        datetime.now(timezone.utc).timestamp() + ttl_seconds
+    )
+    expires_at = datetime.fromtimestamp(expires, timezone.utc).isoformat(
+        timespec="seconds"
+    )
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.execute(
+            "UPDATE scheduler_lock SET owner = ?, expires_at = ?, updated_at = ? "
+            "WHERE id = 1 AND expires_at < ?",
+            (owner, expires_at, stamp, stamp),
+        )
+        if cursor.rowcount:
+            return True
+        row = conn.execute(
+            "SELECT owner FROM scheduler_lock WHERE id = 1"
+        ).fetchone()
+        if row is not None and row["owner"] == owner:
+            conn.execute(
+                "UPDATE scheduler_lock SET expires_at = ?, updated_at = ? WHERE id = 1",
+                (expires_at, stamp),
+            )
+            return True
+        return False
+
+
+def release_scheduler_lock(owner: str) -> None:
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE scheduler_lock SET owner = '', expires_at = '', updated_at = ? "
+            "WHERE id = 1 AND owner = ?",
+            (now(), owner),
+        )
 
 
 def add_audit(action: str, status: str, detail: str = "") -> None:

@@ -28,7 +28,7 @@ bypass every console control; the project does not claim otherwise.
 | Threat | Mitigation | Verification | Residual risk |
 |---|---|---|---|
 | Browser submits an arbitrary Docker command | No socket in the browser; named operations only; fixed wrappers; one-job queue | `doctor.ps1` safety check; Playwright asserts no `POST /api/ops/*` without the token | A bug inside an allowed wrapper is still reachable |
-| SQL mutation or accidental write | `sqlglot` allowlist, single statement, `SET TRANSACTION READ ONLY`, demo-schema privileges, row cap | Playwright check rejects `DELETE FROM employees` with HTTP 400; 89 backend tests (guard, audit, schedule, retention, API) | A privilege misconfiguration would weaken the database boundary |
+| SQL mutation or accidental write | `sqlglot` allowlist, single statement, `SET TRANSACTION READ ONLY`, demo-schema privileges, row cap | Playwright check rejects `DELETE FROM employees` with HTTP 400; 99 backend tests (guard, audit, schedules, retention, API) | A privilege misconfiguration would weaken the database boundary |
 | Accidental volume deletion | No removal/prune primitive in scripts or console; `down -v` and volume removal explicitly excluded | CI hygiene scan; `doctor.ps1` safety check; persistence test proves recreate without removal | An operator with a shell can still run destructive Docker commands manually |
 | Damage to legacy containers | `oracle-db` and `funny_mccarthy` have no lifecycle path; name/status projection only | `doctor.ps1` read-only projection; console Operations panel | External tooling can still modify them |
 | Secret leakage | `.env` git-ignored and server-side; API returns `password_configured`; redacted evidence; temporary parfiles | CI hygiene scan; connection probe returns timings only | Full host access exposes `.env` as expected |
@@ -37,7 +37,7 @@ bypass every console control; the project does not claim otherwise.
 | CSRF from a local page | No cookies or sessions; JSON mutations require typed tokens validated server-side | Operations browser check asserts the confirm button stays disabled without the token | A local process able to reach 8090 can still attempt requests |
 | Stale or misleading live status | Loading placeholders instead of zero counts; cached status refresh with a lock; degraded signal when DB reconnects | Browser checks wait for real API responses and live rows | First cold status call can still take several seconds |
 | Unverified backup | SHA-256 checksums, isolated restore, table/row parity, restore logs | 19-test gate recorded in `docs/evidence/tests.txt` | Point-in-time recovery and corrupt-dump handling are not tested |
-| Retention deletes the wrong or unverified dump | Only `.dmp` + sidecar + `.log` inside the backups directory; SHA-256 re-verified immediately before unlink; plan recomputed at apply; `PRUNE` token; blocked while a job is busy; newest verified dump protected | `test_backup_schedule.py` covers verified-only deletion, path safety and busy-block; live preview exercised | Deletions are permanent (no trash/archive); scheduler retention is interval-bound to the console process |
+| Retention deletes the wrong or unverified dump | Only `.dmp` + sidecar + `.log` inside the backups directory; SHA-256 re-verified immediately before unlink; plan recomputed at apply; `PRUNE` token; blocked while a job is busy; newest verified dump protected | `test_backup_schedule.py` covers verified-only deletion, path safety and busy-block; live preview exercised | Deletions are permanent (no trash/archive); scheduling and retention are bound to the console process |
 
 ## Assumptions
 
@@ -53,7 +53,8 @@ bypass every console control; the project does not claim otherwise.
   service.
 - High availability, failover, RAC or Data Guard.
 - Off-host backups, dump encryption, and scheduler notifications. The
-  in-process interval scheduler and checksum-gated retention are in scope but
+  in-process scheduler (interval/daily/weekly rules, catch-up policy,
+  cross-process lock) and checksum-gated retention are in scope but
   are not a substitute for OS-level scheduling or off-host copies.
 - Hardening the host, Docker daemon or other containers.
 - Testing the image's first-ever boot path or password-policy branches.

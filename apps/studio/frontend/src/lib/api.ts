@@ -14,6 +14,7 @@ import type {
   RestoreLog,
   RetentionApply,
   RetentionPreview,
+  SchedulePayload,
   SchedulerState,
   SettingsInfo,
   SqlResult,
@@ -127,21 +128,33 @@ export const api = {
       body: JSON.stringify({ mode, confirm }),
     }),
   backups: () => request<{ dumps: Dump[]; restore_logs: RestoreLog[] }>("/backups"),
-  backupSchedule: () =>
-    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>("/backups/schedule"),
-  updateBackupSchedule: (payload: {
-    enabled: boolean;
-    interval_hours: number;
-    retention_keep: number;
-    auto_prune: boolean;
-  }) =>
-    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>("/backups/schedule", {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-  runScheduledBackup: () =>
+  backupSchedules: () =>
+    request<{ schedules: BackupSchedule[]; scheduler: SchedulerState }>(
+      "/backups/schedules",
+    ),
+  createBackupSchedule: (payload: SchedulePayload) =>
+    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>(
+      "/backups/schedules",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  updateBackupSchedule: (id: number, payload: SchedulePayload) =>
+    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>(
+      `/backups/schedules/${id}`,
+      { method: "PUT", body: JSON.stringify(payload) },
+    ),
+  deleteBackupSchedule: (id: number) =>
+    request<{ deleted: number; scheduler: SchedulerState }>(
+      `/backups/schedules/${id}`,
+      { method: "DELETE" },
+    ),
+  runScheduledBackup: (id: number) =>
     request<{ job: Job; schedule: BackupSchedule; scheduler: SchedulerState }>(
-      "/backups/schedule/run",
+      `/backups/schedules/${id}/run`,
+      { method: "POST" },
+    ),
+  skipScheduledBackup: (id: number) =>
+    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>(
+      `/backups/schedules/${id}/skip`,
       { method: "POST" },
     ),
   retentionPreview: (keep: number) =>
