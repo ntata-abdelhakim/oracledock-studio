@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app import backups, store
+from app import backups, notify, store
 from app.config import settings
 from app.docker_state import CREATE_NO_WINDOW
 
@@ -433,6 +433,7 @@ class JobManager:
                 result=result,
             )
             store.add_audit(f"job.{kind}", status, job_id + (f" ({error})" if error else ""))
+            notify.notify_job(job_id, kind, status, result)
 
 
 manager = JobManager()

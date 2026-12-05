@@ -111,6 +111,11 @@ recorded in the audit table.
   set), and is blocked
   while a backup or restore job is queued or running. Oracle, the container and
   the named volume are never touched by scheduling or retention.
+- **Job notifications** — `ORACLEDOCK_NOTIFY_WEBHOOK` (http/https URL, unset
+  by default) receives a minimal JSON event (`job.finished` with job id, kind,
+  status, summary, duration) whenever any job reaches a terminal state.
+  Delivery is best-effort on a daemon thread with a 5-second timeout; failures
+  are audit-logged as `notify.failed` and never fail the job.
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
   rejects row locks and `SELECT INTO`, and the connection additionally runs
   inside `SET TRANSACTION READ ONLY`.
@@ -130,7 +135,7 @@ recorded in the audit table.
   only the newest rows is detectable only by comparing `chain_head` with an
   external copy. `GET /api/audit/export` returns a signed bundle that
   `tools/verify_audit_bundle.py` verifies offline without the server.
-- **Recorded rationale** — nine [ADRs](decisions/README.md) and the
+- **Recorded rationale** — ten [ADRs](decisions/README.md) and the
   [threat model](THREAT_MODEL.md) state why these boundaries exist and which
   risks remain.
 
