@@ -540,6 +540,54 @@ def _history_apply(history_keep: int) -> dict[str, Any]:
     }
 
 
+def replicate_dump(name: str) -> dict[str, Any] | None:
+    """Copy a verified dump and its sidecar to the configured off-site dir.
+
+    Returns None when ORACLEDOCK_BACKUP_COPY_DIR is unset. The source dump
+    must still verify against its .sha256 sidecar before anything is copied,
+    and the copy is re-hashed afterwards so a truncated transfer is reported
+    rather than trusted. The copy target is outside the backups directory,
+    so retention and .trash never touch it.
+    """
+    raw_target = str(getattr(settings, "backup_copy_dir", "") or "").strip()
+    if not raw_target:
+        return None
+    directory = ensure_dir()
+    try:
+        dump_path = _safe_backup_child(directory, name)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    if not dump_path.is_file():
+        return {"ok": False, "error": f"{name}: dump not found"}
+    checksum = _read_sidecar(Path(str(dump_path) + ".sha256"))
+    if verify_checksum(dump_path, checksum) is not True:
+        return {"ok": False, "error": f"{name}: source checksum failed verification"}
+    target_dir = Path(raw_target)
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"ok": False, "error": f"copy dir unavailable: {exc}"}
+    copied: list[str] = []
+    try:
+        destination = target_dir / dump_path.name
+        shutil.copy2(dump_path, destination)
+        if verify_checksum(destination, checksum) is not True:
+            destination.unlink(missing_ok=True)
+            return {"ok": False, "error": f"{dump_path.name}: copy failed checksum verification"}
+        copied.append(dump_path.name)
+        sidecar = Path(str(dump_path) + ".sha256")
+        if sidecar.is_file():
+            sidecar_dest = target_dir / sidecar.name
+            shutil.copy2(sidecar, sidecar_dest)
+            if sidecar_dest.read_bytes() != sidecar.read_bytes():
+                sidecar_dest.unlink(missing_ok=True)
+                return {"ok": False, "error": f"{sidecar.name}: copy content mismatch"}
+            copied.append(sidecar.name)
+    except OSError as exc:
+        return {"ok": False, "error": f"copy failed: {exc}"}
+    return {"ok": True, "target": str(target_dir), "copied": copied}
+
+
 def retention_preview(keep: int, history_keep: int | None = None) -> dict[str, Any]:
     """Show which verified dumps a retention pass would remove. Read-only.
 

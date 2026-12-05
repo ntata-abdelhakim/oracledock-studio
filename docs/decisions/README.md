@@ -16,6 +16,7 @@ They describe why the system is built this way, not how to use it.
 | [008](ADR-008-history-retention-bound.md) | Optional `history_keep` bound extends retention to restore logs and finished job rows |
 | [009](ADR-009-trash-quarantine.md) | Retention quarantines files in `.trash/` before TTL purge |
 | [010](ADR-010-job-webhook-notifications.md) | Optional outbound webhook notifies on terminal job status |
+| [011](ADR-011-offsite-dump-replication.md) | Verified dump replication to an operator-configured copy directory |
 
 The records are deliberately small. If a future change reverses one of them,
 add a new ADR rather than rewriting history.

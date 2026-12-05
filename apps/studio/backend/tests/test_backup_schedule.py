@@ -257,6 +257,46 @@ def test_retention_trash_disabled_deletes_permanently(isolated, monkeypatch) -> 
     assert not list((isolated / ".trash").glob("*-old.dmp*")) if (isolated / ".trash").exists() else True
 
 
+def test_replicate_dump_copies_verified_dump_and_sidecar(isolated, monkeypatch, tmp_path) -> None:
+    copy_dir = tmp_path / "offsite"
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=isolated, backup_copy_dir=str(copy_dir)),
+    )
+    _write_dump(isolated, "dump.dmp", 10)
+
+    result = backups.replicate_dump("dump.dmp")
+
+    assert result is not None and result["ok"] is True
+    assert (copy_dir / "dump.dmp").is_file()
+    assert (copy_dir / "dump.dmp.sha256").is_file()
+    assert (copy_dir / "dump.dmp.sha256").read_bytes() == (
+        isolated / "dump.dmp.sha256"
+    ).read_bytes()
+
+
+def test_replicate_dump_refuses_unverified_source(isolated, monkeypatch, tmp_path) -> None:
+    copy_dir = tmp_path / "offsite"
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=isolated, backup_copy_dir=str(copy_dir)),
+    )
+    _write_dump(isolated, "tampered.dmp", 10)
+    (isolated / "tampered.dmp").write_bytes(b"changed")
+
+    result = backups.replicate_dump("tampered.dmp")
+
+    assert result is not None and result["ok"] is False
+    assert not (copy_dir / "tampered.dmp").exists()
+
+
+def test_replicate_dump_disabled_without_copy_dir(isolated) -> None:
+    _write_dump(isolated, "dump.dmp", 10)
+    assert backups.replicate_dump("dump.dmp") is None
+
+
 def _scheduled_job(status: str = "queued", result: dict | None = None) -> dict:
     job = store.create_job("backup", {"trigger": "schedule"})
     store.update_job(

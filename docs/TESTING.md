@@ -185,7 +185,7 @@ sidecar still verifies. The original single interval row migrated to a
 
 | Run | Command | Result |
 |---|---|---|
-| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 117 passed |
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 120 passed |
 | Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
 | Schedule/retention browser check | `npx playwright test -g "backup schedules"` | 1 passed; enable/pause, preview dialog, no dump mutation |
 | Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
@@ -221,6 +221,10 @@ and delete counts, but destructive apply was deliberately not executed so the
 archive evidence stays intact. `test_notify.py` covers the optional job
 webhook: payload shape on terminal status, disabled-by-default behaviour,
 non-http scheme rejection, and audited (never job-fatal) delivery failure.
+`test_backup_schedule.py` also covers dump replication: a verified dump and
+its sidecar are copied to `ORACLEDOCK_BACKUP_COPY_DIR` with the copy
+re-hashed, an unverified source is refused, and the feature is a no-op when
+the variable is unset.
 
 ## Environment variables
 

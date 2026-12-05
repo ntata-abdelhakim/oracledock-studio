@@ -116,6 +116,11 @@ recorded in the audit table.
   status, summary, duration) whenever any job reaches a terminal state.
   Delivery is best-effort on a daemon thread with a 5-second timeout; failures
   are audit-logged as `notify.failed` and never fail the job.
+- **Off-site dump copies** — `ORACLEDOCK_BACKUP_COPY_DIR` (unset by default)
+  names a second directory such as a NAS share. After each successful backup,
+  the verified `.dmp` and `.sha256` are copied there and the copy is re-hashed;
+  failures are audit-logged as `backup.replicate` without failing the job. The
+  target is outside the backups directory, so retention never prunes it.
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
   rejects row locks and `SELECT INTO`, and the connection additionally runs
   inside `SET TRANSACTION READ ONLY`.
@@ -135,7 +140,7 @@ recorded in the audit table.
   only the newest rows is detectable only by comparing `chain_head` with an
   external copy. `GET /api/audit/export` returns a signed bundle that
   `tools/verify_audit_bundle.py` verifies offline without the server.
-- **Recorded rationale** — ten [ADRs](decisions/README.md) and the
+- **Recorded rationale** — eleven [ADRs](decisions/README.md) and the
   [threat model](THREAT_MODEL.md) state why these boundaries exist and which
   risks remain.
 

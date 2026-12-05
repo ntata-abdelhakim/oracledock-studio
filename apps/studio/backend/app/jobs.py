@@ -433,6 +433,16 @@ class JobManager:
                 result=result,
             )
             store.add_audit(f"job.{kind}", status, job_id + (f" ({error})" if error else ""))
+            if kind == "backup" and status == "succeeded":
+                dump_name = (result.get("dump") or {}).get("name")
+                if dump_name:
+                    replication = backups.replicate_dump(dump_name)
+                    if replication is not None:
+                        store.add_audit(
+                            "backup.replicate",
+                            "ok" if replication.get("ok") else "error",
+                            f"{dump_name} -> {replication.get('target') or replication.get('error')}",
+                        )
             notify.notify_job(job_id, kind, status, result)
 
 

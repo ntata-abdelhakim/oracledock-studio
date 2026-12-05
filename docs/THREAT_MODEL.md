@@ -28,7 +28,7 @@ bypass every console control; the project does not claim otherwise.
 | Threat | Mitigation | Verification | Residual risk |
 |---|---|---|---|
 | Browser submits an arbitrary Docker command | No socket in the browser; named operations only; fixed wrappers; one-job queue | `doctor.ps1` safety check; Playwright asserts no `POST /api/ops/*` without the token | A bug inside an allowed wrapper is still reachable |
-| SQL mutation or accidental write | `sqlglot` allowlist, single statement, `SET TRANSACTION READ ONLY`, demo-schema privileges, row cap | Playwright check rejects `DELETE FROM employees` with HTTP 400; 117 backend tests (guard, audit, schedules, retention, API) | A privilege misconfiguration would weaken the database boundary |
+| SQL mutation or accidental write | `sqlglot` allowlist, single statement, `SET TRANSACTION READ ONLY`, demo-schema privileges, row cap | Playwright check rejects `DELETE FROM employees` with HTTP 400; 120 backend tests (guard, audit, schedules, retention, API) | A privilege misconfiguration would weaken the database boundary |
 | Accidental volume deletion | No removal/prune primitive in scripts or console; `down -v` and volume removal explicitly excluded | CI hygiene scan; `doctor.ps1` safety check; persistence test proves recreate without removal | An operator with a shell can still run destructive Docker commands manually |
 | Damage to legacy containers | `oracle-db` and `funny_mccarthy` have no lifecycle path; name/status projection only | `doctor.ps1` read-only projection; console Operations panel | External tooling can still modify them |
 | Secret leakage | `.env` git-ignored and server-side; API returns `password_configured`; redacted evidence; temporary parfiles | CI hygiene scan; connection probe returns timings only | Full host access exposes `.env` as expected |
@@ -53,7 +53,10 @@ bypass every console control; the project does not claim otherwise.
 - Authentication, TLS, role separation and CSRF tokens for a remotely exposed
   service.
 - High availability, failover, RAC or Data Guard.
-- Off-host backups and dump encryption. The in-process scheduler
+- Dump encryption and verified off-host storage. The optional
+  `ORACLEDOCK_BACKUP_COPY_DIR` replicates verified dumps to an
+  operator-chosen directory, but the console cannot prove that target is
+  off-host, encrypted or immutable. The in-process scheduler
   (interval/daily/weekly rules, catch-up policy, cross-process lock),
   checksum-gated retention with `.trash/` quarantine, and the optional
   best-effort job webhook are in scope but are not a substitute for

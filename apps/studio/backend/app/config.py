@@ -77,6 +77,7 @@ class Settings:
     }
     backup_trash_days: int = _int("ORACLEDOCK_BACKUP_TRASH_DAYS", 7)
     notify_webhook: str = os.environ.get("ORACLEDOCK_NOTIFY_WEBHOOK", "")
+    backup_copy_dir: str = os.environ.get("ORACLEDOCK_BACKUP_COPY_DIR", "")
     scripts_dir: Path = SCRIPTS_DIR
     project_root: Path = PROJECT_ROOT
     frontend_dist: Path = FRONTEND_DIST
