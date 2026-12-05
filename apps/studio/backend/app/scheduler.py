@@ -107,6 +107,11 @@ def validate_schedule_fields(fields: dict[str, Any]) -> dict[str, Any]:
                     f"and {backups.MAX_RETENTION}"
                 )
             cleaned[key] = keep
+        elif key == "history_keep":
+            try:
+                cleaned[key] = backups.normalise_history_keep(value)
+            except ValueError as exc:
+                raise SchedulerError(str(exc))
         elif key == "catch_up":
             if value not in CATCH_UP_MODES:
                 raise SchedulerError(f"catch_up must be one of {sorted(CATCH_UP_MODES)}")
@@ -345,16 +350,28 @@ class BackupScheduler:
             return
 
         keep = int(schedule.get("retention_keep") or 5)
-        preview = backups.retention_preview(keep)
-        if not preview["delete"]:
+        history_keep = schedule.get("history_keep")
+        preview = backups.retention_preview(keep, history_keep)
+        history_plan = preview.get("history")
+        history_pending = bool(history_plan) and bool(
+            history_plan["restore_logs"]["delete"]
+            or history_plan["jobs"]["delete_count"]
+        )
+        if not preview["delete"] and not history_pending:
             return
-        applied = backups.retention_apply(keep)
+        applied = backups.retention_apply(keep, history_keep)
         outcome = "succeeded" if not applied["errors"] else "partial"
+        history_note = ""
+        if applied.get("history"):
+            history_note = (
+                f" · history: {applied['history']['restore_logs_deleted_count']} "
+                f"logs, {applied['history']['jobs_deleted']} jobs"
+            )
         store.add_audit(
             "backup.retention",
             outcome,
             f"{schedule['name']} · keep {keep} · deleted {applied['deleted_count']} · "
-            f"freed {applied['freed_bytes']} bytes",
+            f"freed {applied['freed_bytes']} bytes{history_note}",
         )
 
     def tick(self, now: datetime | None = None) -> dict[str, Any]:

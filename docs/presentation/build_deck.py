@@ -391,7 +391,7 @@ def build():
         letter=80,
     )
     put_text(slide, 0.82, 5.88, 2.5, 0.3, "4 DECEMBER 2026", size=8.5, color=MUTED, letter=100)
-    values = [("19/19", "RUNTIME TESTS"), ("992 s", "FULL GATE"), ("107", "BACKEND TESTS"), ("17/17", "BROWSER CHECKS")]
+    values = [("19/19", "RUNTIME TESTS"), ("992 s", "FULL GATE"), ("111", "BACKEND TESTS"), ("17/17", "BROWSER CHECKS")]
     for index, (value, label) in enumerate(values):
         x = 0.82 + index * 1.52
         put_text(slide, x, 6.35, 1.35, 0.4, value, size=19, bold=True, font=FONT_B)
@@ -477,7 +477,7 @@ def build():
         put_text(slide, x + 0.28, 2.5, 3.2, 0.4, title, size=20, bold=True, font=FONT_B)
         bullets(slide, x + 0.28, 3.12, 3.15, 2.45, items, size=12, gap=7, bullet_color=color)
     box(slide, 0.7, 6.22, 11.92, 0.55, fill=CARD2, line=BORDER, radius=0.12)
-    values = [("19/19", "runtime tests"), ("991.918 s", "full gate"), ("107", "backend tests"), ("17/17", "browser checks")]
+    values = [("19/19", "runtime tests"), ("991.918 s", "full gate"), ("111", "backend tests"), ("17/17", "browser checks")]
     for index, (value, label) in enumerate(values):
         x = 0.98 + index * 2.95
         put_text(slide, x, 6.33, 0.95, 0.26, value, size=13, bold=True, color=TEXT, font=FONT_B)
@@ -601,7 +601,7 @@ def build():
     )
     notes(
         slide,
-        "The recovery claim is behavioural. Export produces a dump and a checksum; restore imports into a separate schema with a random in-memory password; verification compares table and row counts. The live schema is untouched. The destructive replace mode exists but is not part of the automated suite. Named backup schedules (interval, daily or weekly rules, with catch-up policy and a cross-process lock) now run the same verified export, and checksum-gated retention bounds the archive — still inside the console process, still without off-host copies.",
+        "The recovery claim is behavioural. Export produces a dump and a checksum; restore imports into a separate schema with a random in-memory password; verification compares table and row counts. The live schema is untouched. The destructive replace mode exists but is not part of the automated suite. Named backup schedules (interval, daily or weekly rules, with catch-up policy and a cross-process lock) now run the same verified export, and checksum-gated retention — dumps, and optionally restore history and job rows via a per-schedule bound — shrinks the archive — still inside the console process, still without off-host copies.",
     )
 
     slide = base(prs, "06 · Data model", ["Small model.", "Real constraints."], 7)
@@ -669,12 +669,12 @@ def build():
         put_text(slide, 0.9, y + 0.02, 1.6, 0.24, label, size=9, color=MUTED, bold=True)
         put_text(slide, 2.25, y, 2.2, 0.3, value, size=10.5, color=SOFT)
     add_picture_fit(slide, DOCS / "screenshots" / "tests.png", 4.95, 1.8, 7.7, 4.82, border=True)
-    pill(slide, 4.98, 6.75, 2.2, "107 BACKEND TESTS", color=TEAL)
+    pill(slide, 4.98, 6.75, 2.2, "111 BACKEND TESTS", color=TEAL)
     pill(slide, 7.32, 6.75, 2.1, "17 E2E CHECKS", color=AMBER)
     pill(slide, 9.56, 6.75, 2.0, "12 SCREENSHOTS", color=MUTED)
     notes(
         slide,
-        "The runtime gate is the primary evidence: 19 tests in 991.918 seconds, including a forced recreate and a Data Pump round trip. The console adds 107 backend tests — SQL guard, signed audit chain, schedule and retention — seventeen browser assertions, nine live-exercised pages, and twelve screenshots. The test center exposes the same runs to the operator.",
+        "The runtime gate is the primary evidence: 19 tests in 991.918 seconds, including a forced recreate and a Data Pump round trip. The console adds 111 backend tests — SQL guard, signed audit chain, schedule and retention — seventeen browser assertions, nine live-exercised pages, and twelve screenshots. The test center exposes the same runs to the operator.",
     )
 
     slide = base(prs, "08 · Console", ["A narrow surface.", "A complete operator loop."], 9)
@@ -899,7 +899,7 @@ def build():
 
     box(slide, 8.42, 4.3, 4.2, 2.32, fill=CARD, line=BORDER, radius=0.06)
     rect(slide, 8.42, 4.3, 4.2, 0.055, fill=AMBER)
-    put_text(slide, 8.68, 4.52, 3.6, 0.22, "DECISIONS · 7 ADRs + THREAT MODEL", size=8.5, color=AMBER, bold=True, letter=100)
+    put_text(slide, 8.68, 4.52, 3.6, 0.22, "DECISIONS · 8 ADRs + THREAT MODEL", size=8.5, color=AMBER, bold=True, letter=100)
     bullets(
         slide,
         8.68,
@@ -931,7 +931,7 @@ def build():
     )
     notes(
         slide,
-        "This is the new assurance layer. Playwright asserts the live console using installed Chrome: real status, theme and keyboard navigation, schema, data, SQL success and rejection, the typed-token guard, backups with a safe schedule/retention preview, the restore proof, the audit chain and signatures, the connection probe and mobile layout. No lifecycle, backup-apply or restore action runs. Doctor is read-only, reporting 12 passes, one honest disk warning and no failures. Seven ADRs and a threat model record why the design is narrow and what risk remains.",
+        "This is the new assurance layer. Playwright asserts the live console using installed Chrome: real status, theme and keyboard navigation, schema, data, SQL success and rejection, the typed-token guard, backups with a safe schedule/retention preview, the restore proof, the audit chain and signatures, the connection probe and mobile layout. No lifecycle, backup-apply or restore action runs. Doctor is read-only, reporting 12 passes, one honest disk warning and no failures. Eight ADRs and a threat model record why the design is narrow and what risk remains.",
     )
 
     slide = base(prs, "14 · Honesty", ["What this is not."], 15)
@@ -1005,7 +1005,7 @@ def build():
         color=SOFT,
         line=1.25,
     )
-    values = [("19/19", "RUNTIME TESTS"), ("107", "BACKEND TESTS"), ("17/17", "BROWSER CHECKS")]
+    values = [("19/19", "RUNTIME TESTS"), ("111", "BACKEND TESTS"), ("17/17", "BROWSER CHECKS")]
     for index, (value, label) in enumerate(values):
         x = 0.82 + index * 2.55
         put_text(slide, x, 4.45, 1.8, 0.46, value, size=24, bold=True, font=FONT_B)

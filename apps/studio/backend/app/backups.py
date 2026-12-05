@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app import store
 from app.config import settings
 
 # Data Pump reports imported table data as:
@@ -331,6 +332,7 @@ def log_tail(name: str, lines: int = 200) -> dict[str, Any]:
 
 MIN_RETENTION = 1
 MAX_RETENTION = 50
+MAX_HISTORY_KEEP = 500
 
 
 def normalise_keep(keep: int) -> int:
@@ -345,13 +347,138 @@ def normalise_keep(keep: int) -> int:
     return value
 
 
-def retention_preview(keep: int) -> dict[str, Any]:
+def normalise_history_keep(value: Any) -> int | None:
+    """Optional second retention bound for restore logs and job history."""
+    if value in (None, ""):
+        return None
+    try:
+        keep = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("History keep must be an integer or null")
+    if keep < 1 or keep > MAX_HISTORY_KEEP:
+        raise ValueError(
+            f"History keep must be between 1 and {MAX_HISTORY_KEEP}"
+        )
+    return keep
+
+
+def _restore_log_paths(directory: Path) -> list[Path]:
+    try:
+        return sorted(
+            directory.glob("restore_*.log"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return []
+
+
+def _iso_mtime(path: Path) -> str:
+    try:
+        return datetime.fromtimestamp(
+            path.stat().st_mtime, tz=timezone.utc
+        ).isoformat(timespec="seconds")
+    except OSError:
+        return ""
+
+
+def _history_preview(history_keep: int | None) -> dict[str, Any] | None:
+    if history_keep is None:
+        return None
+    directory = ensure_dir()
+    logs = _restore_log_paths(directory)
+    entries = []
+    delete_bytes = 0
+    for path in logs[history_keep:]:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        manifest = _manifest_path(path)
+        manifest_size = 0
+        if manifest.is_file():
+            try:
+                manifest_size = manifest.stat().st_size
+            except OSError:
+                pass
+        delete_bytes += stat.st_size + manifest_size
+        entries.append(
+            {
+                "name": path.name,
+                "size_bytes": stat.st_size + manifest_size,
+                "modified": _iso_mtime(path),
+                "manifest": manifest.name if manifest.is_file() else None,
+            }
+        )
+    finished = store.finished_jobs_count()
+    return {
+        "restore_logs": {
+            "total": len(logs),
+            "keep": history_keep,
+            "delete": entries,
+            "delete_bytes": delete_bytes,
+        },
+        "jobs": {
+            "finished": finished,
+            "keep": history_keep,
+            "delete_count": max(0, finished - history_keep),
+        },
+    }
+
+
+def _history_apply(history_keep: int) -> dict[str, Any]:
+    directory = ensure_dir()
+    resolved_dir = directory.resolve()
+    deleted_logs: list[str] = []
+    errors: list[str] = []
+    freed = 0
+    for path in _restore_log_paths(directory)[history_keep:]:
+        resolved = path.resolve()
+        if (
+            resolved.parent != resolved_dir
+            or not path.name.startswith("restore_")
+            or not path.name.endswith(".log")
+        ):
+            errors.append(f"{path.name}: refused unsafe restore log path")
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        manifest = _manifest_path(path)
+        try:
+            path.unlink()
+        except OSError as exc:
+            errors.append(f"{path.name}: {exc}")
+            continue
+        deleted_logs.append(path.name)
+        freed += stat.st_size
+        if manifest.is_file():
+            try:
+                freed += manifest.stat().st_size
+                manifest.unlink()
+            except OSError:
+                pass
+    jobs_result = store.prune_jobs(history_keep)
+    return {
+        "restore_logs_deleted": deleted_logs,
+        "restore_logs_deleted_count": len(deleted_logs),
+        "jobs_deleted": jobs_result["deleted"],
+        "freed_bytes": freed,
+        "errors": errors,
+    }
+
+
+def retention_preview(keep: int, history_keep: int | None = None) -> dict[str, Any]:
     """Show which verified dumps a retention pass would remove. Read-only.
 
     Dumps without a matching, verified SHA-256 sidecar are never candidates:
     retention only removes evidence the console has already proven intact.
+    When `history_keep` is given, the plan also covers the newest-N bound for
+    restore logs/manifests and finished job history.
     """
     keep = normalise_keep(keep)
+    history_keep = normalise_history_keep(history_keep)
     state = inspect_dumps(create=False)
     dumps = state["dumps"]
     verified = [item for item in dumps if item["checksum_state"] == "verified"]
@@ -366,7 +493,7 @@ def retention_preview(keep: int) -> dict[str, Any]:
     ]
     keep_items = verified[:keep]
     delete_items = verified[keep:]
-    return {
+    result = {
         "keep": keep,
         "directory": state["directory"],
         "total_dumps": len(dumps),
@@ -385,6 +512,10 @@ def retention_preview(keep: int) -> dict[str, Any]:
         "delete_bytes": sum(item["size_bytes"] for item in delete_items),
         "safe": keep >= MIN_RETENTION,
     }
+    history = _history_preview(history_keep)
+    if history is not None:
+        result["history"] = history
+    return result
 
 
 def _safe_backup_child(directory: Path, name: str) -> Path:
@@ -397,15 +528,17 @@ def _safe_backup_child(directory: Path, name: str) -> Path:
     return path
 
 
-def retention_apply(keep: int) -> dict[str, Any]:
+def retention_apply(keep: int, history_keep: int | None = None) -> dict[str, Any]:
     """Delete verified dumps beyond the retention count. Never deletes the newest.
 
     The plan is recomputed immediately before deletion, so a dump that appears
     or changes between preview and apply is handled by the same rules. Only
     dump, sidecar and matching Data Pump log files inside the backups directory
-    are removed.
+    are removed. When `history_keep` is given, the same pass also prunes
+    restore logs/manifests and finished job rows beyond that count; queued and
+    running jobs are never touched.
     """
-    preview = retention_preview(keep)
+    preview = retention_preview(keep, history_keep)
     directory = ensure_dir()
     deleted: list[str] = []
     errors: list[str] = []
@@ -437,11 +570,21 @@ def retention_apply(keep: int) -> dict[str, Any]:
                     companion.unlink()
             except OSError:
                 pass
-    return {
+    history_result = None
+    if history_keep is not None:
+        history_result = _history_apply(history_keep)
+        errors.extend(
+            f"history: {item}" for item in history_result["errors"]
+        )
+    result = {
         **preview,
         "deleted": deleted,
         "deleted_count": len(deleted),
         "errors": errors,
         "freed_bytes": freed,
     }
+    if history_result is not None:
+        result["history"] = history_result
+        result["freed_bytes"] += history_result["freed_bytes"]
+    return result
 

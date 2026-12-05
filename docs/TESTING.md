@@ -185,7 +185,7 @@ sidecar still verifies. The original single interval row migrated to a
 
 | Run | Command | Result |
 |---|---|---|
-| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 107 passed |
+| Backend unit and API suite | `python -m pytest -q` in `apps/studio/backend` | 111 passed |
 | Frontend production build | `npm run build` | `tsc` and Vite build succeeded |
 | Schedule/retention browser check | `npx playwright test -g "backup schedules"` | 1 passed; enable/pause, preview dialog, no dump mutation |
 | Full browser suite | `npm run test:e2e` | 17 passed in 1.5 m |
@@ -206,12 +206,15 @@ single deduplicated audit event and recovery on the next tick, verified-only
 deletion, refusal to delete the last verified dump,
 checksum-mismatch protection, scheduler firing and next-run advance,
 reconciliation after a failed backup, verified auto-prune and run-now
-overlap/cadence behaviour. API tests cover schedule CRUD, duplicate-name 409,
-run-now-while-busy and retention-apply-while-busy 409s, unknown-id 404, range
-validation, preview and confirmed `PRUNE` apply. The browser test enables and
-pauses a schedule and opens the read-only preview without applying it; live
-retention apply was deliberately not executed so the archive evidence stays
-intact.
+overlap/cadence behaviour, `history_keep` pruning of restore logs/manifests
+and finished job rows (never queued or running), and the same bound flowing
+through preview, `PRUNE` apply and auto-prune. API tests cover schedule CRUD,
+duplicate-name 409, run-now-while-busy and retention-apply-while-busy 409s,
+unknown-id 404, range validation, preview and confirmed `PRUNE` apply. The browser test enables and
+pauses a schedule and opens the read-only preview without applying it; a live
+read-only history preview against the real archive confirmed the migration
+and delete counts, but destructive apply was deliberately not executed so the
+archive evidence stays intact.
 
 ## Environment variables
 

@@ -215,6 +215,7 @@ def init_db() -> None:
                 days_of_week TEXT NOT NULL DEFAULT '',
                 enabled INTEGER NOT NULL DEFAULT 0,
                 retention_keep INTEGER NOT NULL DEFAULT 5,
+                history_keep INTEGER,
                 auto_prune INTEGER NOT NULL DEFAULT 0,
                 catch_up TEXT NOT NULL DEFAULT 'run',
                 next_run_at TEXT,
@@ -237,6 +238,13 @@ def init_db() -> None:
         job_columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
         if "result" not in job_columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN result TEXT")
+        schedule_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(backup_schedules)")
+        }
+        if "history_keep" not in schedule_columns:
+            conn.execute(
+                "ALTER TABLE backup_schedules ADD COLUMN history_keep INTEGER"
+            )
         audit_columns = {row[1] for row in conn.execute("PRAGMA table_info(audit_events)")}
         if "prev_hash" not in audit_columns:
             conn.execute("ALTER TABLE audit_events ADD COLUMN prev_hash TEXT")
@@ -361,6 +369,7 @@ SCHEDULE_FIELDS = {
     "days_of_week",
     "enabled",
     "retention_keep",
+    "history_keep",
     "auto_prune",
     "catch_up",
     "next_run_at",
@@ -373,6 +382,7 @@ SCHEDULE_FIELDS = {
 
 _BOOL_FIELDS = {"enabled", "auto_prune"}
 _INT_FIELDS = {"interval_hours", "retention_keep"}
+_NULLABLE_INT_FIELDS = {"history_keep"}
 
 
 def _schedule_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -411,6 +421,8 @@ def _normalise_schedule_fields(fields: dict[str, Any]) -> dict[str, Any]:
             values[key] = int(bool(value))
         elif key in _INT_FIELDS:
             values[key] = int(value)
+        elif key in _NULLABLE_INT_FIELDS:
+            values[key] = int(value) if value is not None else None
         elif key == "days_of_week":
             values[key] = ",".join(str(int(day)) for day in sorted(set(value)))
         else:
@@ -461,6 +473,32 @@ def update_backup_schedule(schedule_id: int, **fields: Any) -> dict[str, Any] | 
         if cursor.rowcount == 0:
             return None
     return get_backup_schedule(schedule_id)
+
+
+def finished_jobs_count() -> int:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM jobs "
+            "WHERE status NOT IN ('queued', 'running')"
+        ).fetchone()
+    return int(row["n"])
+
+
+def prune_jobs(keep_finished: int) -> dict[str, Any]:
+    """Delete finished jobs beyond the newest `keep_finished`.
+
+    Queued and running jobs are never touched, so pruning cannot strand an
+    in-flight backup, restore or operation.
+    """
+    with _LOCK, _connect() as conn:
+        rows = conn.execute(
+            "SELECT id FROM jobs WHERE status NOT IN ('queued', 'running') "
+            "ORDER BY created_at DESC, rowid DESC"
+        ).fetchall()
+        doomed = [row["id"] for row in rows[keep_finished:]]
+        for job_id in doomed:
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+    return {"deleted": len(doomed), "deleted_ids": doomed}
 
 
 def delete_backup_schedule(schedule_id: int) -> bool:

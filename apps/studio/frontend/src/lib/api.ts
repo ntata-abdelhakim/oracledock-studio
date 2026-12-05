@@ -160,15 +160,19 @@ export const api = {
       `/backups/schedules/${id}/skip`,
       { method: "POST" },
     ),
-  retentionPreview: (keep: number) =>
+  retentionPreview: (keep: number, historyKeep?: number | null) =>
     request<{ retention: RetentionPreview }>("/backups/retention/preview", {
       method: "POST",
-      body: JSON.stringify({ keep }),
+      body: JSON.stringify({ keep, history_keep: historyKeep ?? null }),
     }),
-  retentionApply: (keep: number) =>
+  retentionApply: (keep: number, historyKeep?: number | null) =>
     request<{ retention: RetentionApply }>("/backups/retention/apply", {
       method: "POST",
-      body: JSON.stringify({ keep, confirm: "PRUNE" }),
+      body: JSON.stringify({
+        keep,
+        history_keep: historyKeep ?? null,
+        confirm: "PRUNE",
+      }),
     }),
   runBackup: () => request<{ job: Job }>("/backups/run", { method: "POST" }),
   restore: (dump: string | undefined, confirm: string) =>

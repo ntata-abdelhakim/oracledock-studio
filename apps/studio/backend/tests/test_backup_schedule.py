@@ -556,6 +556,117 @@ def test_scheduler_disk_guard_blocks_and_audits_once(isolated, monkeypatch) -> N
     assert fired["action"] == "fired"
 
 
+def _write_restore_log(directory, name: str, age_minutes: int) -> None:
+    path = directory / name
+    path.write_text(f"restore log {name}\n", encoding="utf-8")
+    manifest = directory / name.replace(".log", ".manifest.json")
+    manifest.write_text('{"ok": true}', encoding="utf-8")
+    stamp = time.time() - age_minutes * 60
+    os.utime(path, (stamp, stamp))
+    os.utime(manifest, (stamp, stamp))
+
+
+def _finished_job(created_at: str | None = None, status: str = "succeeded") -> str:
+    job = store.create_job("backup", {"trigger": "test"})
+    fields: dict = {
+        "status": status,
+        "finished_at": store.now() if status not in {"queued", "running"} else None,
+    }
+    if created_at:
+        fields["created_at"] = created_at
+    store.update_job(job["id"], **fields)
+    return job["id"]
+
+
+def test_retention_history_keep_prunes_restore_logs_and_jobs(isolated) -> None:
+    _write_restore_log(isolated, "restore_old.log", 60)
+    _write_restore_log(isolated, "restore_new.log", 10)
+    old_job = _finished_job(created_at="2026-01-01T00:00:00+00:00")
+    mid_job = _finished_job(created_at="2026-01-02T00:00:00+00:00")
+    new_job = _finished_job(created_at="2026-01-03T00:00:00+00:00")
+    running = store.create_job("backup", {"trigger": "test"})
+    store.update_job(running["id"], status="running", started_at=store.now())
+
+    preview = backups.retention_preview(5, history_keep=1)
+    history = preview["history"]
+    assert history["restore_logs"]["total"] == 2
+    assert [item["name"] for item in history["restore_logs"]["delete"]] == [
+        "restore_old.log"
+    ]
+    assert history["jobs"]["finished"] == 3
+    assert history["jobs"]["delete_count"] == 2
+
+    result = backups.retention_apply(5, history_keep=1)
+    assert result["history"]["restore_logs_deleted"] == ["restore_old.log"]
+    assert result["history"]["jobs_deleted"] == 2
+    assert (isolated / "restore_new.log").is_file()
+    assert (isolated / "restore_new.manifest.json").is_file()
+    assert not (isolated / "restore_old.log").exists()
+    assert not (isolated / "restore_old.manifest.json").exists()
+    assert store.get_job(old_job) is None
+    assert store.get_job(mid_job) is None
+    assert store.get_job(new_job) is not None
+    assert store.get_job(running["id"]) is not None
+    assert store.finished_jobs_count() == 1
+
+
+def test_history_keep_validation(isolated) -> None:
+    assert backups.normalise_history_keep(None) is None
+    assert backups.normalise_history_keep("") is None
+    assert backups.normalise_history_keep(25) == 25
+    for bad in (0, 501, "x"):
+        with pytest.raises(ValueError):
+            backups.normalise_history_keep(bad)
+
+    assert scheduler.validate_schedule_fields({"history_keep": 25}) == {
+        "history_keep": 25
+    }
+    assert scheduler.validate_schedule_fields({"history_keep": None}) == {
+        "history_keep": None
+    }
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"history_keep": 0})
+    with pytest.raises(scheduler.SchedulerError):
+        scheduler.validate_schedule_fields({"history_keep": 999})
+
+    schedule = _make_schedule(history_keep=25)
+    assert schedule["history_keep"] == 25
+    cleared = store.update_backup_schedule(schedule["id"], history_keep=None)
+    assert cleared is not None and cleared["history_keep"] is None
+
+
+def test_scheduler_auto_prune_covers_history(isolated, monkeypatch) -> None:
+    _write_dump(isolated, "old.dmp", 50)
+    _write_dump(isolated, "new.dmp", 30)
+    _write_restore_log(isolated, "restore_old.log", 60)
+    _write_restore_log(isolated, "restore_new.log", 10)
+    old_job = _finished_job(created_at="2026-01-01T00:00:00+00:00")
+    _finished_job(created_at="2026-01-02T00:00:00+00:00")
+    job = _scheduled_job(
+        status="succeeded",
+        result={"summary": "Backup complete", "dump": {"name": "new.dmp"}},
+    )
+    schedule = _make_schedule(
+        retention_keep=1, history_keep=1, auto_prune=True
+    )
+    store.update_backup_schedule(
+        schedule["id"],
+        last_job_id=job["id"],
+        last_status="running",
+        next_run_at="2026-12-05T10:00:00+00:00",
+    )
+
+    runner = scheduler.BackupScheduler()
+    runner._pending[job["id"]] = schedule["id"]
+    runner.tick(now=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+
+    assert not (isolated / "old.dmp").exists()
+    assert not (isolated / "restore_old.log").exists()
+    assert store.get_job(old_job) is None
+    assert store.get_job(job["id"]) is not None
+    assert store.finished_jobs_count() == 1
+
+
 def test_scheduler_lock_contended_across_real_processes(isolated, tmp_path) -> None:
     """A second OS process holding the SQLite lock blocks this scheduler's tick."""
     import subprocess

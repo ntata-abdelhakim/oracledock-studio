@@ -94,14 +94,18 @@ recorded in the audit table.
 - **Bounded backup retention** — named schedules in `backup_schedules` carry
   `kind` (`interval` 1–168 h, `daily` at a UTC time, `weekly` on chosen
   weekdays), `enabled`, `retention_keep` (1–50), `auto_prune` and `catch_up`
-  (`run`/`skip`) in SQLite. A disk guard (`ORACLEDOCK_BACKUP_MIN_FREE_GB`,
+  (`run`/`skip`) in SQLite. An optional `history_keep` (1–500) additionally
+  bounds restore logs/manifests and finished job rows by count; audit events
+  keep their own 500-row cap. A disk guard (`ORACLEDOCK_BACKUP_MIN_FREE_GB`,
   default 1 GB) refuses every backup submission — manual, run-now or
   scheduled — when the backups volume is nearly full, and the schedules
   endpoint reports current free space.
   Retention deletes only dump files whose `.sha256` sidecar still verifies, only
   inside the configured backups folder, and never the newest verified dump or an
   unverified/read-only/unreadable one. It recomputes the plan immediately before
-  applying, removes only the matching dump + sidecar + `.log`, and is blocked
+  applying, removes only the matching dump + sidecar + `.log` (plus
+  `restore_*` history artifacts and finished job rows when `history_keep` is
+  set), and is blocked
   while a backup or restore job is queued or running. Oracle, the container and
   the named volume are never touched by scheduling or retention.
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
@@ -123,7 +127,7 @@ recorded in the audit table.
   only the newest rows is detectable only by comparing `chain_head` with an
   external copy. `GET /api/audit/export` returns a signed bundle that
   `tools/verify_audit_bundle.py` verifies offline without the server.
-- **Recorded rationale** — six [ADRs](decisions/README.md) and the
+- **Recorded rationale** — eight [ADRs](decisions/README.md) and the
   [threat model](THREAT_MODEL.md) state why these boundaries exist and which
   risks remain.
 
@@ -239,7 +243,7 @@ A full gallery: `overview.png`, `schema.png`, `data-browser.png`,
 | DELETE | `/api/backups/schedules/{id}` | Delete schedule |
 | POST | `/api/backups/schedules/{id}/run` | Queue the scheduled backup path immediately |
 | POST | `/api/backups/schedules/{id}/skip` | Skip the next occurrence |
-| POST | `/api/backups/retention/preview` | Read-only retention plan (`.dmp` delete/protected lists) |
+| POST | `/api/backups/retention/preview` | Read-only retention plan (`.dmp` + history delete/protected lists) |
 | POST | `/api/backups/retention/apply` | Apply retention after typed `PRUNE` confirmation |
 | GET | `/api/backups/logs?name=` | Restore transcript tail |
 | GET | `/api/backups/{name}/download` | Dump download |

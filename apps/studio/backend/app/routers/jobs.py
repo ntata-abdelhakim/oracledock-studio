@@ -38,6 +38,7 @@ class ScheduleRequest(BaseModel):
     days_of_week: list[int] | None = None
     enabled: bool | None = None
     retention_keep: int | None = Field(None, ge=1, le=50)
+    history_keep: int | None = Field(None, ge=1, le=500)
     auto_prune: bool | None = None
     catch_up: Literal["run", "skip"] | None = None
     next_run_at: str | None = None
@@ -45,6 +46,7 @@ class ScheduleRequest(BaseModel):
 
 class RetentionRequest(BaseModel):
     keep: int = Field(5, ge=1, le=50)
+    history_keep: int | None = Field(None, ge=1, le=500)
 
 
 class RetentionApplyRequest(RetentionRequest):
@@ -154,7 +156,7 @@ def _schedule_payload(payload: ScheduleRequest) -> dict:
     return {
         key: value
         for key, value in payload.model_dump(exclude_unset=True).items()
-        if value is not None or key in {"run_at", "next_run_at"}
+        if value is not None or key in {"run_at", "next_run_at", "history_keep"}
     }
 
 
@@ -313,14 +315,24 @@ def skip_scheduled_backup(schedule_id: int) -> dict:
 @router.post("/backups/retention/preview")
 def preview_retention(payload: RetentionRequest) -> dict:
     try:
-        preview = backups.retention_preview(payload.keep)
+        preview = backups.retention_preview(
+            payload.keep, payload.history_keep
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    history_note = ""
+    if preview.get("history"):
+        history = preview["history"]
+        history_note = (
+            f" · history keep {history['jobs']['keep']}: "
+            f"{history['jobs']['delete_count']} job(s), "
+            f"{len(history['restore_logs']['delete'])} log(s)"
+        )
     store.add_audit(
         "backup.retention.preview",
         "succeeded",
         f"keep {payload.keep} · {len(preview['delete'])} candidate(s) · "
-        f"{preview['delete_bytes']} bytes",
+        f"{preview['delete_bytes']} bytes{history_note}",
     )
     return {"retention": preview}
 
@@ -341,15 +353,22 @@ def apply_retention(payload: RetentionApplyRequest) -> dict:
                 detail="A backup or restore is queued or running; retention is blocked",
             )
     try:
-        applied = backups.retention_apply(payload.keep)
+        applied = backups.retention_apply(payload.keep, payload.history_keep)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     status = "succeeded" if not applied["errors"] else "partial"
+    history_note = ""
+    if applied.get("history"):
+        history = applied["history"]
+        history_note = (
+            f" · history: {history['restore_logs_deleted_count']} log(s), "
+            f"{history['jobs_deleted']} job(s)"
+        )
     store.add_audit(
         "backup.retention.apply",
         status,
         f"keep {payload.keep} · deleted {applied['deleted_count']} · "
-        f"freed {applied['freed_bytes']} bytes",
+        f"freed {applied['freed_bytes']} bytes{history_note}",
     )
     return {"retention": applied}
 

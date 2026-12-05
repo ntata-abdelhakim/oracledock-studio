@@ -173,6 +173,7 @@ export function Backups() {
     days_of_week: number[];
     enabled: boolean;
     retention_keep: number;
+    history_keep: number | null;
     auto_prune: boolean;
     catch_up: CatchUpMode;
   };
@@ -185,6 +186,7 @@ export function Backups() {
     days_of_week: schedule.days_of_week,
     enabled: schedule.enabled,
     retention_keep: schedule.retention_keep,
+    history_keep: schedule.history_keep ?? null,
     auto_prune: schedule.auto_prune,
     catch_up: schedule.catch_up,
   });
@@ -194,6 +196,7 @@ export function Backups() {
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<RetentionPreview | null>(null);
+  const [previewHistoryKeep, setPreviewHistoryKeep] = useState<number | null>(null);
   const [pruneToken, setPruneToken] = useState("");
 
   const schedules = useQuery({
@@ -233,6 +236,7 @@ export function Backups() {
     days_of_week: form.kind === "weekly" ? form.days_of_week : [],
     enabled: form.enabled,
     retention_keep: form.retention_keep,
+    history_keep: form.history_keep,
     auto_prune: form.auto_prune,
     catch_up: form.catch_up,
   });
@@ -302,9 +306,11 @@ export function Backups() {
   });
 
   const previewRetention = useMutation({
-    mutationFn: (keep: number) => api.retentionPreview(keep),
-    onSuccess: ({ retention }) => {
+    mutationFn: ({ keep, historyKeep }: { keep: number; historyKeep: number | null }) =>
+      api.retentionPreview(keep, historyKeep),
+    onSuccess: ({ retention }, variables) => {
       setPreview(retention);
+      setPreviewHistoryKeep(variables.historyKeep);
       setPruneToken("");
       setPreviewOpen(true);
     },
@@ -312,7 +318,8 @@ export function Backups() {
   });
 
   const applyRetention = useMutation({
-    mutationFn: (keep: number) => api.retentionApply(keep),
+    mutationFn: ({ keep, historyKeep }: { keep: number; historyKeep: number | null }) =>
+      api.retentionApply(keep, historyKeep),
     onSuccess: ({ retention }) => {
       setPreviewOpen(false);
       queryClient.invalidateQueries({ queryKey: ["backups"] });
@@ -343,6 +350,13 @@ export function Backups() {
   const scheduleList = schedules.data?.schedules ?? [];
   const schedulerState = schedules.data?.scheduler;
   const diskGuard = schedules.data?.disk;
+  const previewHasDeletions = Boolean(
+    preview &&
+      (preview.delete.length > 0 ||
+        (preview.history &&
+          (preview.history.jobs.delete_count > 0 ||
+            preview.history.restore_logs.delete.length > 0))),
+  );
 
   const describeRule = (schedule: BackupSchedule): string => {
     if (schedule.kind === "daily") return `Daily at ${schedule.run_at ?? "02:00"} UTC`;
@@ -770,6 +784,28 @@ export function Backups() {
                           />
                         </label>
                         <label className="block">
+                          <span className="muted mb-1.5 block text-[12px]">
+                            History keep <span className="faint">(blank = off)</span>
+                          </span>
+                          <input
+                            type="number"
+                            className="input"
+                            min={1}
+                            max={500}
+                            placeholder="off"
+                            value={form.history_keep ?? ""}
+                            onChange={(event) => {
+                              const raw = event.target.value;
+                              patchForm(schedule.id, {
+                                history_keep:
+                                  raw === ""
+                                    ? null
+                                    : Math.max(1, Math.min(500, Number(raw) || 1)),
+                              });
+                            }}
+                          />
+                        </label>
+                        <label className="block">
                           <span className="muted mb-1.5 block text-[12px]">After downtime</span>
                           <select
                             className="select"
@@ -811,7 +847,12 @@ export function Backups() {
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => previewRetention.mutate(form.retention_keep)}
+                          onClick={() =>
+                            previewRetention.mutate({
+                              keep: form.retention_keep,
+                              historyKeep: form.history_keep,
+                            })
+                          }
                           disabled={previewRetention.isPending}
                         >
                           {previewRetention.isPending ? <Spinner /> : <ShieldAlert size={13} />}
@@ -1036,15 +1077,24 @@ export function Backups() {
             <button
               type="button"
               className="btn btn-danger"
-              onClick={() => preview && applyRetention.mutate(preview.keep)}
+              onClick={() =>
+                preview &&
+                applyRetention.mutate({
+                  keep: preview.keep,
+                  historyKeep: previewHistoryKeep,
+                })
+              }
               disabled={
-                !preview?.delete.length ||
+                !previewHasDeletions ||
                 pruneToken !== "PRUNE" ||
                 applyRetention.isPending
               }
             >
               {applyRetention.isPending ? <Spinner /> : null} Delete{" "}
               {preview?.delete.length ?? 0} dump(s)
+              {preview?.history
+                ? ` + ${preview.history.jobs.delete_count} job(s), ${preview.history.restore_logs.delete.length} log(s)`
+                : ""}
             </button>
           </>
         }
@@ -1085,12 +1135,12 @@ export function Backups() {
                   </tbody>
                 </table>
               </div>
-            ) : (
+            ) : !previewHasDeletions ? (
               <InlineNote tone="success">
                 Nothing to remove. The archive already holds {preview.keep} or fewer
                 verified dump(s).
               </InlineNote>
-            )}
+            ) : null}
 
             {preview.protected.length ? (
               <InlineNote tone="warn">
@@ -1102,7 +1152,20 @@ export function Backups() {
               </InlineNote>
             ) : null}
 
-            {preview.delete.length ? (
+            {preview.history ? (
+              <InlineNote tone={previewHasDeletions ? "warn" : "success"}>
+                History keep {preview.history.jobs.keep}: also prunes restore
+                logs/manifests and finished job rows beyond that count —{" "}
+                {preview.history.jobs.delete_count} job(s) and{" "}
+                {preview.history.restore_logs.delete.length} log(s) would go
+                {preview.history.restore_logs.delete.length
+                  ? ` (${fmtBytes(preview.history.restore_logs.delete_bytes)})`
+                  : ""}
+                . Queued and running jobs are never touched.
+              </InlineNote>
+            ) : null}
+
+            {preview.delete.length || (preview.history && previewHasDeletions) ? (
               <label className="block">
                 <span className="muted text-[12px]">
                   Type <span className="code-inline">PRUNE</span> to confirm the deletion

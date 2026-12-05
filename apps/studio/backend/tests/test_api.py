@@ -347,3 +347,52 @@ def test_backup_run_returns_400_when_disk_guard_blocks(
     response = client.post("/api/backups/run")
     assert response.status_code == 400
     assert "Insufficient disk space" in response.json()["detail"]
+
+
+def test_retention_api_history_keep(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    monkeypatch.setattr(
+        backups,
+        "settings",
+        SimpleNamespace(backups_dir=directory),
+    )
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "api_hist.db")
+    store.init_db()
+
+    (directory / "restore_old.log").write_text("old\n", encoding="utf-8")
+    old_stamp = time.time() - 3600
+    os.utime(directory / "restore_old.log", (old_stamp, old_stamp))
+    (directory / "restore_new.log").write_text("new\n", encoding="utf-8")
+    for stamp in ("2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00"):
+        job = store.create_job("backup", {"trigger": "test"})
+        store.update_job(
+            job["id"],
+            status="succeeded",
+            finished_at=store.now(),
+            created_at=stamp,
+        )
+
+    preview = client.post(
+        "/api/backups/retention/preview",
+        json={"keep": 5, "history_keep": 1},
+    )
+    assert preview.status_code == 200
+    history = preview.json()["retention"]["history"]
+    assert history["restore_logs"]["delete"][0]["name"] == "restore_old.log"
+    assert history["jobs"]["delete_count"] == 1
+
+    applied = client.post(
+        "/api/backups/retention/apply",
+        json={"keep": 5, "history_keep": 1, "confirm": "PRUNE"},
+    )
+    assert applied.status_code == 200
+    result = applied.json()["retention"]
+    assert result["history"]["restore_logs_deleted"] == ["restore_old.log"]
+    assert result["history"]["jobs_deleted"] == 1
+    assert (directory / "restore_new.log").is_file()
+    assert not (directory / "restore_old.log").exists()
+    # history_keep=1 retains the newest finished job row.
+    assert store.finished_jobs_count() == 1

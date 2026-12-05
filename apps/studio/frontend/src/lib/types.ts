@@ -201,6 +201,7 @@ export interface BackupSchedule {
   days_of_week: number[];
   enabled: boolean;
   retention_keep: number;
+  history_keep: number | null;
   auto_prune: boolean;
   catch_up: CatchUpMode;
   next_run_at: string | null;
@@ -221,6 +222,7 @@ export interface SchedulePayload {
   days_of_week?: number[];
   enabled?: boolean;
   retention_keep?: number;
+  history_keep?: number | null;
   auto_prune?: boolean;
   catch_up?: CatchUpMode;
   next_run_at?: string | null;
@@ -240,6 +242,29 @@ export interface DiskGuard {
   min_free_gb: number;
 }
 
+export interface RetentionHistoryPlan {
+  restore_logs: {
+    total: number;
+    keep: number;
+    delete: {
+      name: string;
+      size_bytes: number;
+      modified: string;
+      manifest: string | null;
+    }[];
+    delete_bytes: number;
+  };
+  jobs: { finished: number; keep: number; delete_count: number };
+}
+
+export interface RetentionHistoryResult {
+  restore_logs_deleted: string[];
+  restore_logs_deleted_count: number;
+  jobs_deleted: number;
+  freed_bytes: number;
+  errors: string[];
+}
+
 export interface RetentionPreview {
   keep: number;
   directory: string;
@@ -250,13 +275,15 @@ export interface RetentionPreview {
   delete: { name: string; size_bytes: number; modified: string; checksum: string | null }[];
   delete_bytes: number;
   safe: boolean;
+  history?: RetentionHistoryPlan | null;
 }
 
-export interface RetentionApply extends RetentionPreview {
+export interface RetentionApply extends Omit<RetentionPreview, "history"> {
   deleted: string[];
   deleted_count: number;
   errors: string[];
   freed_bytes: number;
+  history?: RetentionHistoryResult | null;
 }
 
 
