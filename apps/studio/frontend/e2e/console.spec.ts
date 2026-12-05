@@ -140,6 +140,61 @@ test("backups list dumps with checksums", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("backup schedule and retention preview are safe", async ({ page, request }) => {
+  const beforeResponse = await request.get("/api/backups/schedule", { timeout: 60_000 });
+  expect(beforeResponse.ok()).toBeTruthy();
+  const original = (await beforeResponse.json()).schedule;
+  const dumpsResponse = await request.get("/api/backups", { timeout: 60_000 });
+  const dumpsBefore = ((await dumpsResponse.json()).dumps as { name: string }[]).map(
+    (item) => item.name,
+  );
+
+  try {
+    await page.goto("/backups");
+    await expect(
+      page.getByText("Scheduled backups & retention", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Next run", { exact: true })).toBeVisible();
+
+    const enable = page.getByLabel(/Enable scheduled backups/);
+    if (!(await enable.isChecked())) await enable.check();
+    await page.getByRole("button", { name: "Save schedule" }).click();
+    await expect(page.getByText("Backup schedule enabled")).toBeVisible();
+    await expect(enable).toBeChecked();
+    await expect(page.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+    await expect(page.getByText(/worker running/)).toBeVisible();
+
+    await enable.uncheck();
+    await page.getByRole("button", { name: "Save schedule" }).click();
+    await expect(page.getByText("Backup schedule paused")).toBeVisible();
+
+    await page.getByRole("button", { name: "Preview retention" }).click();
+    const dialog = page.getByRole("dialog", { name: "Retention preview" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/^\d+ verified$/)).toBeVisible();
+    await expect(dialog.getByText(/^\d+ to delete$/)).toBeVisible();
+    await expect(dialog.getByText(/Type PRUNE/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    const afterResponse = await request.get("/api/backups", { timeout: 60_000 });
+    const dumpsAfter = ((await afterResponse.json()).dumps as { name: string }[]).map(
+      (item) => item.name,
+    );
+    expect(dumpsAfter).toEqual(dumpsBefore);
+  } finally {
+    await request.put("/api/backups/schedule", {
+      data: {
+        enabled: original.enabled,
+        interval_hours: original.interval_hours,
+        retention_keep: original.retention_keep,
+        auto_prune: original.auto_prune,
+      },
+      timeout: 60_000,
+    });
+  }
+});
+
 test("restore log opens with per-table proof", async ({ page, request }) => {
   const response = await request.get("/api/backups", { timeout: 60_000 });
   expect(response.ok()).toBeTruthy();
@@ -148,8 +203,8 @@ test("restore log opens with per-table proof", async ({ page, request }) => {
 
   await page.goto("/backups");
   await expect(page.getByText("Restore verification logs", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "View" }).first()).toBeVisible();
-  await page.getByRole("button", { name: "View" }).first().click();
+  await expect(page.getByRole("button", { name: "View", exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "View", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Restored rows")).toBeVisible();

@@ -189,6 +189,46 @@ export interface RestoreLog {
   manifest: RestoreManifest | null;
 }
 
+export interface BackupSchedule {
+  enabled: boolean;
+  interval_hours: number;
+  retention_keep: number;
+  auto_prune: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_finished_at: string | null;
+  last_status: string | null;
+  last_job_id: string | null;
+  last_summary: string | null;
+  updated_at: string;
+}
+
+export interface SchedulerState {
+  running: boolean;
+  pending_job_id: string | null;
+  last_error: string | null;
+}
+
+export interface RetentionPreview {
+  keep: number;
+  directory: string;
+  total_dumps: number;
+  verified: number;
+  protected: { name: string; reason: string; size_bytes: number }[];
+  keep_names: string[];
+  delete: { name: string; size_bytes: number; modified: string; checksum: string | null }[];
+  delete_bytes: number;
+  safe: boolean;
+}
+
+export interface RetentionApply extends RetentionPreview {
+  deleted: string[];
+  deleted_count: number;
+  errors: string[];
+  freed_bytes: number;
+}
+
+
 export interface AcceptanceItem {
   id: string;
   label: string;

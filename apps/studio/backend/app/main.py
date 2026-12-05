@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import db, jobs, store
+from app import db, jobs, scheduler, store
 from app.config import settings
 from app.routers import jobs as jobs_router
 from app.routers import schema as schema_router
@@ -20,9 +20,11 @@ async def lifespan(_: FastAPI):
     store.init_db()
     store.add_audit("server.start", "succeeded", f"console v{settings.version}")
     jobs.manager.start()
+    scheduler.manager.start()
     try:
         yield
     finally:
+        scheduler.manager.stop()
         jobs.manager.stop()
         db.close_pool()
 

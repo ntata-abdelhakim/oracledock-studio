@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import os
+import time
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import fingerprint, health
+from app import backups, fingerprint, health
 from app.main import app
 
 
@@ -169,3 +174,92 @@ def test_audit_endpoint_filters_and_reports_chain_state(client: TestClient) -> N
     assert payload["format"] == "oracledock-audit-bundle"
     assert payload["key"]["key_id"] == key_body["key_id"]
     assert isinstance(payload["events"], list)
+
+
+def test_backup_schedule_api_round_trip(client: TestClient) -> None:
+    response = client.get("/api/backups/schedule")
+    assert response.status_code == 200
+    body = response.json()
+    assert "schedule" in body and "scheduler" in body
+    assert body["schedule"]["interval_hours"] >= 1
+
+    enabled = client.put(
+        "/api/backups/schedule",
+        json={
+            "enabled": True,
+            "interval_hours": 6,
+            "retention_keep": 3,
+            "auto_prune": False,
+        },
+    )
+    assert enabled.status_code == 200
+    schedule = enabled.json()["schedule"]
+    assert schedule["enabled"] is True
+    assert schedule["interval_hours"] == 6
+    assert schedule["retention_keep"] == 3
+    assert schedule["next_run_at"] is not None
+
+    invalid = client.put(
+        "/api/backups/schedule",
+        json={"enabled": True, "interval_hours": 0, "retention_keep": 3},
+    )
+    assert invalid.status_code == 422
+
+    paused = client.put(
+        "/api/backups/schedule",
+        json={
+            "enabled": False,
+            "interval_hours": 6,
+            "retention_keep": 3,
+            "auto_prune": False,
+        },
+    )
+    assert paused.status_code == 200
+    assert paused.json()["schedule"]["next_run_at"] is None
+
+
+def _make_dump(directory, name: str, age_minutes: int) -> None:
+    path = directory / name
+    content = f"dump:{name}".encode("utf-8")
+    path.write_bytes(content)
+    (directory / f"{name}.sha256").write_text(
+        f"{hashlib.sha256(content).hexdigest()}  {name}\n", encoding="utf-8"
+    )
+    stamp = time.time() - age_minutes * 60
+    os.utime(path, (stamp, stamp))
+
+
+def test_retention_api_preview_and_confirmed_apply(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    monkeypatch.setattr(backups, "settings", SimpleNamespace(backups_dir=directory))
+    _make_dump(directory, "old.dmp", 50)
+    _make_dump(directory, "middle.dmp", 40)
+    _make_dump(directory, "new.dmp", 30)
+
+    preview = client.post("/api/backups/retention/preview", json={"keep": 1})
+    assert preview.status_code == 200
+    retention = preview.json()["retention"]
+    assert retention["keep_names"] == ["new.dmp"]
+    assert [item["name"] for item in retention["delete"]] == [
+        "middle.dmp",
+        "old.dmp",
+    ]
+
+    refused = client.post(
+        "/api/backups/retention/apply", json={"keep": 1, "confirm": "NO"}
+    )
+    assert refused.status_code == 400
+    assert (directory / "old.dmp").is_file()
+
+    applied = client.post(
+        "/api/backups/retention/apply", json={"keep": 1, "confirm": "PRUNE"}
+    )
+    assert applied.status_code == 200
+    result = applied.json()["retention"]
+    assert sorted(result["deleted"]) == ["middle.dmp", "old.dmp"]
+    assert (directory / "new.dmp").is_file()
+    assert not (directory / "old.dmp").exists()
+

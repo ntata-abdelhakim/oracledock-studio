@@ -206,6 +206,20 @@ def init_db() -> None:
                 status TEXT NOT NULL,
                 error TEXT
             );
+            CREATE TABLE IF NOT EXISTS backup_schedule (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL DEFAULT 0,
+                interval_hours INTEGER NOT NULL DEFAULT 24,
+                retention_keep INTEGER NOT NULL DEFAULT 5,
+                auto_prune INTEGER NOT NULL DEFAULT 0,
+                next_run_at TEXT,
+                last_run_at TEXT,
+                last_finished_at TEXT,
+                last_status TEXT,
+                last_job_id TEXT,
+                last_summary TEXT,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         job_columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
@@ -221,6 +235,12 @@ def init_db() -> None:
         if "key_id" not in audit_columns:
             conn.execute("ALTER TABLE audit_events ADD COLUMN key_id TEXT")
         _ensure_audit_key(conn)
+        conn.execute(
+            "INSERT OR IGNORE INTO backup_schedule "
+            "(id, enabled, interval_hours, retention_keep, auto_prune, updated_at) "
+            "VALUES (1, 0, 24, 5, 0, ?)",
+            (now(),),
+        )
         conn.execute(
             "UPDATE jobs SET status='interrupted', finished_at=?, error='server restarted' "
             "WHERE status IN ('queued','running')",
@@ -292,6 +312,68 @@ def update_job(job_id: str, **fields: Any) -> None:
     values = list(fields.values()) + [job_id]
     with _LOCK, _connect() as conn:
         conn.execute(f"UPDATE jobs SET {columns} WHERE id = ?", values)
+
+
+SCHEDULE_FIELDS = {
+    "enabled",
+    "interval_hours",
+    "retention_keep",
+    "auto_prune",
+    "next_run_at",
+    "last_run_at",
+    "last_finished_at",
+    "last_status",
+    "last_job_id",
+    "last_summary",
+}
+
+
+def get_backup_schedule() -> dict[str, Any]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM backup_schedule WHERE id = 1").fetchone()
+    if row is None:
+        return {
+            "enabled": False,
+            "interval_hours": 24,
+            "retention_keep": 5,
+            "auto_prune": False,
+            "next_run_at": None,
+            "last_run_at": None,
+            "last_finished_at": None,
+            "last_status": None,
+            "last_job_id": None,
+            "last_summary": None,
+            "updated_at": now(),
+        }
+    data = dict(row)
+    data.pop("id", None)
+    data["enabled"] = bool(data["enabled"])
+    data["auto_prune"] = bool(data["auto_prune"])
+    return data
+
+
+def update_backup_schedule(**fields: Any) -> dict[str, Any]:
+    unknown = set(fields) - SCHEDULE_FIELDS
+    if unknown:
+        raise ValueError(f"Unknown schedule field(s): {', '.join(sorted(unknown))}")
+    if not fields:
+        return get_backup_schedule()
+    values: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in {"enabled", "auto_prune"}:
+            values[key] = int(bool(value))
+        elif key in {"interval_hours", "retention_keep"}:
+            values[key] = int(value)
+        else:
+            values[key] = value
+    values["updated_at"] = now()
+    columns = ", ".join(f"{key} = ?" for key in values)
+    with _LOCK, _connect() as conn:
+        conn.execute(
+            f"UPDATE backup_schedule SET {columns} WHERE id = 1",
+            list(values.values()),
+        )
+    return get_backup_schedule()
 
 
 def add_audit(action: str, status: str, detail: str = "") -> None:

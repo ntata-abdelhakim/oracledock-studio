@@ -2,15 +2,18 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveRestore,
+  CalendarClock,
   Download,
   FileArchive,
   History,
+  Play,
   RotateCw,
   ScrollText,
+  ShieldAlert,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtBytes, fmtDate, fmtNumber, timeAgo } from "../lib/format";
-import type { Job, RestoreManifest } from "../lib/types";
+import type { BackupSchedule, Job, RestoreManifest, RetentionPreview } from "../lib/types";
 import {
   Badge,
   Card,
@@ -151,6 +154,92 @@ export function Backups() {
     onError: (error: Error) => toast.push(error.message, "danger"),
   });
 
+  type ScheduleForm = Pick<
+    BackupSchedule,
+    "enabled" | "interval_hours" | "retention_keep" | "auto_prune"
+  >;
+  const [scheduleForm, setScheduleForm] = useState<ScheduleForm | null>(null);
+  const [scheduleDirty, setScheduleDirty] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [preview, setPreview] = useState<RetentionPreview | null>(null);
+  const [pruneToken, setPruneToken] = useState("");
+
+  const schedule = useQuery({
+    queryKey: ["backup-schedule"],
+    queryFn: api.backupSchedule,
+    refetchInterval: 30000,
+  });
+
+  useEffect(() => {
+    if (!schedule.data) return;
+    setScheduleForm((current) =>
+      current ?? {
+        enabled: schedule.data.schedule.enabled,
+        interval_hours: schedule.data.schedule.interval_hours,
+        retention_keep: schedule.data.schedule.retention_keep,
+        auto_prune: schedule.data.schedule.auto_prune,
+      },
+    );
+  }, [schedule.data]);
+
+  const patchForm = (patch: Partial<ScheduleForm>) => {
+    setScheduleForm((current) => (current ? { ...current, ...patch } : current));
+    setScheduleDirty(true);
+  };
+
+  const saveSchedule = useMutation({
+    mutationFn: (payload: ScheduleForm) => api.updateBackupSchedule(payload),
+    onSuccess: ({ schedule: saved }) => {
+      setScheduleForm({
+        enabled: saved.enabled,
+        interval_hours: saved.interval_hours,
+        retention_keep: saved.retention_keep,
+        auto_prune: saved.auto_prune,
+      });
+      setScheduleDirty(false);
+      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
+      toast.push(saved.enabled ? "Backup schedule enabled" : "Backup schedule paused", "success");
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const runNow = useMutation({
+    mutationFn: api.runScheduledBackup,
+    onSuccess: ({ job }) => {
+      setActiveJob(job.id);
+      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      toast.push("Scheduled backup path queued", "success");
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const previewRetention = useMutation({
+    mutationFn: (keep: number) => api.retentionPreview(keep),
+    onSuccess: ({ retention }) => {
+      setPreview(retention);
+      setPruneToken("");
+      setPreviewOpen(true);
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
+  const applyRetention = useMutation({
+    mutationFn: (keep: number) => api.retentionApply(keep),
+    onSuccess: ({ retention }) => {
+      setPreviewOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["backups"] });
+      queryClient.invalidateQueries({ queryKey: ["backup-schedule"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+      const tone = retention.errors.length ? "warn" : "success";
+      toast.push(
+        `Deleted ${retention.deleted_count} dump(s) · freed ${fmtBytes(retention.freed_bytes)}`,
+        tone,
+      );
+    },
+    onError: (error: Error) => toast.push(error.message, "danger"),
+  });
+
   const handleDone = (job: Job) => {
     queryClient.invalidateQueries({ queryKey: ["backups"] });
     queryClient.invalidateQueries({ queryKey: ["jobs"] });
@@ -164,6 +253,13 @@ export function Backups() {
   const restoreLogs = backups.data?.restore_logs ?? [];
   const selected = dumps.find((dump) => dump.name === selectedDump);
   const viewedEntry = restoreLogs.find((entry) => entry.name === viewLog);
+  const liveSchedule = schedule.data?.schedule;
+  const schedulerState = schedule.data?.scheduler;
+  const nextRun = liveSchedule?.enabled
+    ? liveSchedule.next_run_at
+      ? fmtDate(liveSchedule.next_run_at)
+      : "computing…"
+    : "Paused";
 
   return (
     <div className="space-y-4">
@@ -307,6 +403,222 @@ export function Backups() {
         </div>
       </div>
 
+      <Card className="p-4 sm:p-5">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="card-title flex items-center gap-2">
+              <CalendarClock size={15} className="text-[var(--muted)]" /> Scheduled backups &amp; retention
+            </div>
+            <div className="muted text-[11px]">
+              Interval-based schedule, stored in UTC and shown in your local time
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => schedule.refetch()}
+              disabled={schedule.isFetching}
+            >
+              {schedule.isFetching ? <Spinner /> : <RotateCw size={13} />} Refresh
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => runNow.mutate()}
+              disabled={runNow.isPending}
+            >
+              {runNow.isPending ? <Spinner /> : <Play size={13} />} Run now
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => scheduleForm && saveSchedule.mutate(scheduleForm)}
+              disabled={!scheduleForm || !scheduleDirty || saveSchedule.isPending}
+            >
+              {saveSchedule.isPending ? <Spinner /> : null} Save schedule
+            </button>
+          </div>
+        </div>
+
+        {schedule.isLoading || !scheduleForm ? (
+          <Skeleton className="h-32" />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+            <div className="space-y-3">
+              <label className="flex items-start gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                  checked={scheduleForm.enabled}
+                  onChange={(event) => patchForm({ enabled: event.target.checked })}
+                />
+                <span>
+                  <span className="block text-[12.5px] font-medium text-[var(--text)]">
+                    Enable scheduled backups
+                  </span>
+                  <span className="muted block text-[10.5px]">
+                    One worker queue; a due run waits if a backup or restore is already active.
+                  </span>
+                </span>
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="muted mb-1.5 block text-[12px]">Interval</span>
+                  <select
+                    className="select"
+                    value={scheduleForm.interval_hours}
+                    onChange={(event) =>
+                      patchForm({ interval_hours: Number(event.target.value) })
+                    }
+                  >
+                    {[1, 3, 6, 12, 24, 48, 72, 168].map((hours) => (
+                      <option key={hours} value={hours}>
+                        {hours < 24
+                          ? `Every ${hours} hour${hours === 1 ? "" : "s"}`
+                          : hours === 24
+                            ? "Every day"
+                            : hours === 48
+                              ? "Every 2 days"
+                              : hours === 72
+                                ? "Every 3 days"
+                                : "Every 7 days"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="muted mb-1.5 block text-[12px]">
+                    Keep verified dumps
+                  </span>
+                  <input
+                    type="number"
+                    className="input"
+                    min={1}
+                    max={50}
+                    value={scheduleForm.retention_keep}
+                    onChange={(event) =>
+                      patchForm({
+                        retention_keep: Math.max(1, Math.min(50, Number(event.target.value) || 1)),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-start gap-2.5 text-[11.5px]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                  checked={scheduleForm.auto_prune}
+                  onChange={(event) => patchForm({ auto_prune: event.target.checked })}
+                />
+                <span>
+                  Apply retention automatically after a <strong>checksum-verified</strong>{" "}
+                  scheduled backup
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => previewRetention.mutate(scheduleForm.retention_keep)}
+                  disabled={previewRetention.isPending}
+                >
+                  {previewRetention.isPending ? <Spinner /> : <ShieldAlert size={13} />}
+                  Preview retention
+                </button>
+                <span className="faint text-[10px]">
+                  Preview is read-only. Applying requires the typed token PRUNE.
+                </span>
+              </div>
+
+              <InlineNote tone="warn">
+                Retention only deletes dumps with a matching verified SHA-256 sidecar, only
+                inside the backups folder, and never the newest verified dump or an unverified
+                one. Oracle, the container and the named volume are untouched.
+              </InlineNote>
+            </div>
+
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
+              <div className="space-y-2.5 text-[11.5px]">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="muted">Next run</span>
+                  <span className="mono text-right text-[11px]">{nextRun}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="muted">Last run</span>
+                  <span className="text-right">
+                    {liveSchedule?.last_run_at
+                      ? `${timeAgo(liveSchedule.last_run_at)} · ${fmtDate(liveSchedule.last_run_at)}`
+                      : "never"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="muted">Last result</span>
+                  <span className="flex items-center gap-2 text-right">
+                    <Badge
+                      tone={
+                        liveSchedule?.last_status === "succeeded"
+                          ? "success"
+                          : liveSchedule?.last_status === "failed"
+                            ? "danger"
+                            : liveSchedule?.last_status
+                              ? "warn"
+                              : "neutral"
+                      }
+                    >
+                      {liveSchedule?.last_status ?? "none"}
+                    </Badge>
+                    {liveSchedule?.last_finished_at ? (
+                      <span className="faint text-[10px]">
+                        {timeAgo(liveSchedule.last_finished_at)}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="border-t border-[var(--border)] pt-2">
+                  <div className="muted mb-1">Last summary</div>
+                  <div className="text-[11px] leading-relaxed">
+                    {liveSchedule?.last_summary ?? "No scheduled run recorded yet."}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-2">
+                  <span className="muted">Scheduler</span>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        schedulerState?.running
+                          ? "bg-[var(--success)]"
+                          : "bg-[var(--danger)]"
+                      }`}
+                    />
+                    <span className="faint text-[10px]">
+                      {schedulerState?.running ? "worker running" : "worker stopped"}
+                      {schedulerState?.pending_job_id
+                        ? ` · ${schedulerState.pending_job_id}`
+                        : ""}
+                    </span>
+                  </span>
+                </div>
+                {schedulerState?.last_error ? (
+                  <div className="text-[10.5px] text-[var(--danger)]">
+                    {schedulerState.last_error}
+                  </div>
+                ) : null}
+                <div className="border-t border-[var(--border)] pt-2 text-[10.5px]">
+                  Retain <strong>{scheduleForm.retention_keep}</strong> verified dump
+                  {scheduleForm.retention_keep === 1 ? "" : "s"}
+                  {scheduleForm.auto_prune ? " · auto-apply enabled" : " · auto-apply off"}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
       <Card className="p-4">
         <div className="mb-2.5 flex items-center justify-between">
           <div>
@@ -418,6 +730,116 @@ export function Backups() {
           </pre>
         ) : (
           <div className="muted text-[12px]">No log payload.</div>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Retention preview"
+        description={
+          preview
+            ? `Keep the newest ${preview.keep} verified dump(s) in ${preview.directory}`
+            : "Computing the retention plan…"
+        }
+        width={760}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setPreviewOpen(false)}
+              disabled={applyRetention.isPending}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => preview && applyRetention.mutate(preview.keep)}
+              disabled={
+                !preview?.delete.length ||
+                pruneToken !== "PRUNE" ||
+                applyRetention.isPending
+              }
+            >
+              {applyRetention.isPending ? <Spinner /> : null} Delete{" "}
+              {preview?.delete.length ?? 0} dump(s)
+            </button>
+          </>
+        }
+      >
+        {preview ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="success">{preview.verified} verified</Badge>
+              <Badge tone={preview.delete.length ? "warn" : "neutral"}>
+                {preview.delete.length} to delete
+              </Badge>
+              <Badge tone={preview.protected.length ? "warn" : "neutral"}>
+                {preview.protected.length} protected
+              </Badge>
+              <span className="faint text-[10.5px]">
+                reclaims {fmtBytes(preview.delete_bytes)}
+              </span>
+            </div>
+
+            {preview.delete.length ? (
+              <div className="table-wrap max-h-64">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Dump</th>
+                      <th>Size</th>
+                      <th>Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.delete.map((item) => (
+                      <tr key={item.name}>
+                        <td className="mono text-[10.5px]">{item.name}</td>
+                        <td className="tabular">{fmtBytes(item.size_bytes)}</td>
+                        <td className="faint">{fmtDate(item.modified)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <InlineNote tone="success">
+                Nothing to remove. The archive already holds {preview.keep} or fewer
+                verified dump(s).
+              </InlineNote>
+            )}
+
+            {preview.protected.length ? (
+              <InlineNote tone="warn">
+                Skipped because the checksum is not verified:{" "}
+                {preview.protected
+                  .map((item) => `${item.name} (${item.reason})`)
+                  .join(", ")}
+                . Retention never deletes unproven evidence.
+              </InlineNote>
+            ) : null}
+
+            {preview.delete.length ? (
+              <label className="block">
+                <span className="muted text-[12px]">
+                  Type <span className="code-inline">PRUNE</span> to confirm the deletion
+                </span>
+                <input
+                  className="input mt-2"
+                  value={pruneToken}
+                  onChange={(event) => setPruneToken(event.target.value)}
+                  placeholder="PRUNE"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+            ) : null}
+          </div>
+        ) : (
+          <Skeleton className="h-24" />
         )}
       </Dialog>
     </div>

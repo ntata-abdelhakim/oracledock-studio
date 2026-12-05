@@ -295,3 +295,121 @@ def log_tail(name: str, lines: int = 200) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace")
     tail = text.splitlines()[-max(20, min(lines, 2000)):]
     return {"source": "restore", "name": name, "lines": tail, "error": None}
+
+
+MIN_RETENTION = 1
+MAX_RETENTION = 50
+
+
+def normalise_keep(keep: int) -> int:
+    try:
+        value = int(keep)
+    except (TypeError, ValueError):
+        raise ValueError("Retention keep must be an integer")
+    if value < MIN_RETENTION or value > MAX_RETENTION:
+        raise ValueError(
+            f"Retention keep must be between {MIN_RETENTION} and {MAX_RETENTION}"
+        )
+    return value
+
+
+def retention_preview(keep: int) -> dict[str, Any]:
+    """Show which verified dumps a retention pass would remove. Read-only.
+
+    Dumps without a matching, verified SHA-256 sidecar are never candidates:
+    retention only removes evidence the console has already proven intact.
+    """
+    keep = normalise_keep(keep)
+    state = inspect_dumps(create=False)
+    dumps = state["dumps"]
+    verified = [item for item in dumps if item["checksum_state"] == "verified"]
+    protected = [
+        {
+            "name": item["name"],
+            "reason": item["checksum_state"],
+            "size_bytes": item["size_bytes"],
+        }
+        for item in dumps
+        if item["checksum_state"] != "verified"
+    ]
+    keep_items = verified[:keep]
+    delete_items = verified[keep:]
+    return {
+        "keep": keep,
+        "directory": state["directory"],
+        "total_dumps": len(dumps),
+        "verified": len(verified),
+        "protected": protected,
+        "keep_names": [item["name"] for item in keep_items],
+        "delete": [
+            {
+                "name": item["name"],
+                "size_bytes": item["size_bytes"],
+                "modified": item["modified"],
+                "checksum": item["checksum"],
+            }
+            for item in delete_items
+        ],
+        "delete_bytes": sum(item["size_bytes"] for item in delete_items),
+        "safe": keep >= MIN_RETENTION,
+    }
+
+
+def _safe_backup_child(directory: Path, name: str) -> Path:
+    candidate = Path(name)
+    if candidate.name != name or candidate.suffix.lower() != ".dmp":
+        raise ValueError("Invalid dump name")
+    path = (directory / candidate).resolve()
+    if path.parent != directory.resolve():
+        raise ValueError("Dump path escapes the backups directory")
+    return path
+
+
+def retention_apply(keep: int) -> dict[str, Any]:
+    """Delete verified dumps beyond the retention count. Never deletes the newest.
+
+    The plan is recomputed immediately before deletion, so a dump that appears
+    or changes between preview and apply is handled by the same rules. Only
+    dump, sidecar and matching Data Pump log files inside the backups directory
+    are removed.
+    """
+    preview = retention_preview(keep)
+    directory = ensure_dir()
+    deleted: list[str] = []
+    errors: list[str] = []
+    freed = 0
+    for item in preview["delete"]:
+        try:
+            path = _safe_backup_child(directory, item["name"])
+        except ValueError as exc:
+            errors.append(f"{item['name']}: {exc}")
+            continue
+        if not path.is_file():
+            errors.append(f"{item['name']}: file disappeared before deletion")
+            continue
+        # Re-check the sidecar immediately before unlinking.
+        checksum = _read_sidecar(Path(str(path) + ".sha256"))
+        if verify_checksum(path, checksum) is not True:
+            errors.append(f"{item['name']}: checksum could not be re-verified")
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            errors.append(f"{item['name']}: {exc}")
+            continue
+        deleted.append(item["name"])
+        freed += item["size_bytes"]
+        for companion in (Path(str(path) + ".sha256"), path.with_suffix(".log")):
+            try:
+                if companion.is_file() and companion.resolve().parent == directory.resolve():
+                    companion.unlink()
+            except OSError:
+                pass
+    return {
+        **preview,
+        "deleted": deleted,
+        "deleted_count": len(deleted),
+        "errors": errors,
+        "freed_bytes": freed,
+    }
+

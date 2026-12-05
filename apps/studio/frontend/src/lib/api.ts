@@ -2,6 +2,7 @@ import type {
   Acceptance,
   AuditPage,
   AuditVerification,
+  BackupSchedule,
   DataPage,
   Dump,
   Fingerprint,
@@ -11,6 +12,9 @@ import type {
   PingResult,
   QueryHistory,
   RestoreLog,
+  RetentionApply,
+  RetentionPreview,
+  SchedulerState,
   SettingsInfo,
   SqlResult,
   Status,
@@ -123,6 +127,33 @@ export const api = {
       body: JSON.stringify({ mode, confirm }),
     }),
   backups: () => request<{ dumps: Dump[]; restore_logs: RestoreLog[] }>("/backups"),
+  backupSchedule: () =>
+    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>("/backups/schedule"),
+  updateBackupSchedule: (payload: {
+    enabled: boolean;
+    interval_hours: number;
+    retention_keep: number;
+    auto_prune: boolean;
+  }) =>
+    request<{ schedule: BackupSchedule; scheduler: SchedulerState }>("/backups/schedule", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  runScheduledBackup: () =>
+    request<{ job: Job; schedule: BackupSchedule; scheduler: SchedulerState }>(
+      "/backups/schedule/run",
+      { method: "POST" },
+    ),
+  retentionPreview: (keep: number) =>
+    request<{ retention: RetentionPreview }>("/backups/retention/preview", {
+      method: "POST",
+      body: JSON.stringify({ keep }),
+    }),
+  retentionApply: (keep: number) =>
+    request<{ retention: RetentionApply }>("/backups/retention/apply", {
+      method: "POST",
+      body: JSON.stringify({ keep, confirm: "PRUNE" }),
+    }),
   runBackup: () => request<{ job: Job }>("/backups/run", { method: "POST" }),
   restore: (dump: string | undefined, confirm: string) =>
     request<{ job: Job }>("/backups/restore", {
