@@ -26,7 +26,7 @@ import {
   shortDigest,
   timeAgo,
 } from "../lib/format";
-import type { TableInfo } from "../lib/types";
+import type { MonitorOverview, TableInfo } from "../lib/types";
 import { GuaranteeRibbon } from "../components/GuaranteeRibbon";
 import { HealthPanel } from "../components/HealthPanel";
 import {
@@ -83,7 +83,7 @@ function Stat({
         </span>
       </div>
       <div className="mt-3 flex items-end justify-between gap-2 border-t border-[var(--border)] pt-2.5">
-        <div className="faint text-[10.5px] leading-relaxed">{hint}</div>
+        <div className="faint text-[11px] leading-relaxed">{hint}</div>
         <ArrowUpRight
           size={14}
           className="shrink-0 text-[var(--faint)] transition group-hover:text-[var(--accent)]"
@@ -120,6 +120,13 @@ export function Overview() {
     queryKey: ["audit", 8],
     queryFn: () => api.audit(8),
     refetchInterval: 30000,
+  });
+  const monitor = useQuery({
+    queryKey: ["monitor-overview"],
+    queryFn: api.monitorOverview,
+    refetchInterval: 30000,
+    staleTime: 15000,
+    retry: 1,
   });
 
   if (status.isLoading) return <PageSkeleton />;
@@ -184,7 +191,7 @@ export function Overview() {
                 View backups <ArrowRight size={14} />
               </Link>
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--border)] pt-4 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
+            <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--border)] pt-4 text-[10.5px] font-medium text-[var(--muted)]">
               <span className="flex items-center gap-1.5">
                 {acceptanceLoading ? (
                   <CircleDashed size={12} className="text-[var(--warn)]" />
@@ -212,7 +219,7 @@ export function Overview() {
                   {operational ? "All systems nominal" : "Attention required"}
                 </div>
               </div>
-              <span className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[var(--muted)]">
+              <span className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-[10px] font-semibold text-[var(--muted)]">
                 <span className={`dot ${operational ? "dot-success dot-pulse" : "dot-warn"}`} />
                 {operational ? "live" : "degraded"}
               </span>
@@ -249,13 +256,13 @@ export function Overview() {
                     <tile.icon size={14} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
+                    <div className="text-[10px] font-semibold text-[var(--muted)]">
                       {tile.label}
                     </div>
                     <div className="mt-0.5 truncate text-[11.5px] font-bold" title={String(tile.value)}>
                       {tile.value}
                     </div>
-                    <div className="faint mt-0.5 truncate text-[9.5px]" title={tile.sub}>
+                    <div className="faint mt-0.5 truncate text-[10.5px]" title={tile.sub}>
                       {tile.sub}
                     </div>
                   </div>
@@ -293,6 +300,12 @@ export function Overview() {
         }}
       />
 
+      {monitor.data ? (
+        <MonitorSummary overview={monitor.data} />
+      ) : monitor.isLoading ? (
+        <Skeleton className="h-24" />
+      ) : null}
+
       {!dbConnected ? (
         <InlineNote tone="warn">
           The container is up, but the database connection is re-establishing. Schema counts and
@@ -307,7 +320,7 @@ export function Overview() {
             Signals and guarantees
           </h2>
         </div>
-        <span className="faint mono text-[9.5px]">refreshed {timeAgo(status.data?.generated_at)}</span>
+        <span className="faint mono text-[10.5px]">refreshed {timeAgo(status.data?.generated_at)}</span>
       </div>
 
       <div className="metrics-rail">
@@ -534,5 +547,61 @@ export function Overview() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function MonitorSummary({ overview }: { overview: MonitorOverview }) {
+  const tone =
+    overview.status === "HEALTHY"
+      ? "success"
+      : overview.status === "WARNING"
+        ? "warn"
+        : overview.status === "CRITICAL" || overview.status === "UNAVAILABLE"
+          ? "danger"
+          : "neutral";
+  const cells: [string, string][] = [
+    ["Oracle health", overview.status],
+    ["Active sessions", overview.sessions.active !== null ? String(overview.sessions.active) : "n/a"],
+    [
+      "Tablespace peak",
+      overview.tablespaces.max_usage_pct !== null && overview.tablespaces.max_usage_pct !== undefined
+        ? `${overview.tablespaces.max_usage_pct}%`
+        : "n/a",
+    ],
+    [
+      "Container mem",
+      overview.resources.container_mem_pct !== null && overview.resources.container_mem_pct !== undefined
+        ? `${overview.resources.container_mem_pct}%`
+        : "n/a",
+    ],
+    ["Open alerts", String(overview.alerts.open)],
+  ];
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Activity size={14} className="text-[var(--accent)]" />
+          <span className="card-title">Observability</span>
+          <Badge tone={tone}>{overview.status}</Badge>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="faint text-[10.5px]">
+            collected {timeAgo(overview.collection.last_success_at)}
+            {overview.collection.running ? "" : " · collector stopped"}
+          </span>
+          <Link to="/observability" className="btn btn-ghost btn-sm">
+            Open center <ArrowRight size={12} />
+          </Link>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {cells.map(([label, value]) => (
+          <div key={label} className="panel-soft px-3 py-2.5">
+            <div className="faint text-[10px]">{label}</div>
+            <div className="mt-0.5 truncate text-[13px] font-bold tabular">{value}</div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

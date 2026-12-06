@@ -528,3 +528,278 @@ export interface PingResult {
   dsn: string;
   schema: string;
 }
+
+// ---------------------------------------------------------------------------
+// Database Observability Center
+// ---------------------------------------------------------------------------
+export interface MonitorFreshness {
+  collected_at: string | null;
+  status: string;
+  stale: boolean;
+  error: string | null;
+}
+
+export interface MonitorHealthData {
+  instance_name?: string | null;
+  host_name?: string | null;
+  instance_status?: string | null;
+  database_status?: string | null;
+  startup_time?: string | null;
+  version?: string | null;
+  db_name?: string | null;
+  open_mode?: string | null;
+  database_role?: string | null;
+  log_mode?: string | null;
+  latency_ms?: number | null;
+}
+
+export interface MonitorOverview {
+  status: "HEALTHY" | "WARNING" | "CRITICAL" | "UNKNOWN" | "UNAVAILABLE";
+  health: MonitorFreshness & { data: MonitorHealthData };
+  sessions: {
+    active: number | null;
+    total: number | null;
+    user_sessions: number | null;
+    blocked: number | null;
+    long_running: number | null;
+    collected_at: string | null;
+    status: string | null;
+    stale: boolean;
+  };
+  tablespaces: {
+    warning_count: number;
+    max_usage_pct: number | null;
+    collected_at: string | null;
+    status: string | null;
+    stale: boolean;
+  };
+  resources: {
+    oracle_db_cpu_pct: number | null;
+    container_cpu_pct: number | null;
+    container_mem_pct: number | null;
+    collected_at: string | null;
+    status: string | null;
+    stale: boolean;
+  };
+  alerts: { open: number; critical: number; warning: number };
+  collection: {
+    enabled: boolean;
+    running: boolean;
+    last_tick_at: string | null;
+    last_success_at: string | null;
+    collection_count: number;
+    module_errors: Record<string, string>;
+  };
+}
+
+export interface MonitorSession {
+  sid: number;
+  serial: number;
+  username: string | null;
+  status: string | null;
+  type: string | null;
+  machine: string | null;
+  program: string | null;
+  sql_id: string | null;
+  last_call_et: number | null;
+  event: string | null;
+  blocking_session: number | null;
+  logon_time: string | null;
+}
+
+export interface MonitorSessionsResponse {
+  collected_at: string | null;
+  stale: boolean;
+  counts: Record<string, number>;
+  rows: MonitorSession[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface MonitorTablespace {
+  tablespace_name: string;
+  status: string | null;
+  contents: string;
+  allocated_mb: number | null;
+  used_mb: number | null;
+  free_mb: number | null;
+  usage_pct: number | null;
+  autoext_count: number | null;
+  max_mb: number | null;
+  max_possible_mb: number | null;
+  status_level?: "OK" | "WARNING" | "CRITICAL" | "UNKNOWN";
+}
+
+export interface MonitorTablespacesResponse extends MonitorFreshness {
+  permanent: MonitorTablespace[];
+  temporary: MonitorTablespace[];
+  thresholds: { warn_pct: number; crit_pct: number };
+}
+
+export interface MonitorResourcesResponse extends MonitorFreshness {
+  oracle?: {
+    db_cpu_seconds_total?: number | null;
+    db_cpu_pct?: number | null;
+    db_cpu_pct_source?: string;
+    sga_max_mb?: number | null;
+    pga_allocated_mb?: number | null;
+    pga_inuse_mb?: number | null;
+    resource_limits?: Record<string, {
+      current_utilization: number | null;
+      max_utilization: number | null;
+      limit_value: number | null;
+    }>;
+  };
+  host?: {
+    available?: boolean;
+    cpu_percent?: number | null;
+    cpu_percent_source?: string;
+    mem_usage_bytes?: number | null;
+    mem_limit_bytes?: number | null;
+    mem_percent?: number | null;
+    mem_usage?: string | null;
+    mem_limit?: string | null;
+    container_uptime_seconds?: number | null;
+    restart_count?: number | null;
+    error?: string | null;
+  };
+}
+
+export interface MonitorInvalidObject {
+  owner: string;
+  object_name: string;
+  object_type: string;
+  status: string;
+  last_ddl_time: string | null;
+}
+
+export interface MonitorInvalidObjectsResponse {
+  collected_at: string | null;
+  stale: boolean;
+  rows: MonitorInvalidObject[];
+  total: number;
+  limit: number;
+  offset: number;
+  explanation: string;
+}
+
+export interface MonitorLongQuery {
+  sid: number;
+  serial: number;
+  username: string | null;
+  status: string | null;
+  type: string | null;
+  sql_id: string | null;
+  last_call_et: number | null;
+  event: string | null;
+  machine: string | null;
+  program: string | null;
+  sql_text_snippet: string | null;
+  severity?: "WARNING" | "CRITICAL";
+}
+
+export interface MonitorLongQueriesResponse {
+  collected_at: string | null;
+  stale: boolean;
+  warn_seconds: number | null;
+  crit_seconds: number;
+  rows: MonitorLongQuery[];
+  total: number;
+  limit: number;
+  offset: number;
+  note: string;
+}
+
+export interface MonitorConnectionsResponse {
+  configured: boolean;
+  monitor_user: string | null;
+  stats_24h: {
+    window_hours: number;
+    total_checks: number;
+    successful: number;
+    failed: number;
+    last_success_at: string | null;
+    last_success_latency_ms: number | null;
+    last_failure_at: string | null;
+    last_failure_classification: string | null;
+    recent_failure_count: number;
+    consecutive_failures: number;
+  };
+  events: {
+    id: number;
+    ts: string;
+    ok: number;
+    classification: string;
+    latency_ms: number | null;
+    detail: string;
+  }[];
+}
+
+export interface MonitorAlertDiagnostics {
+  what: string;
+  why: string;
+  causes: string[];
+  investigate: string[];
+  module: string;
+}
+
+export interface MonitorAlert {
+  id: number;
+  dedupe_key: string;
+  rule: string;
+  severity: "CRITICAL" | "WARNING" | "UNKNOWN" | "INFO";
+  title: string;
+  subject: string;
+  state: "OPEN" | "ACKNOWLEDGED" | "RESOLVED";
+  measurement: Record<string, unknown>;
+  first_seen: string;
+  last_seen: string;
+  resolved_at: string | null;
+  acknowledged_at: string | null;
+  duration_seconds: number | null;
+  created_at: string;
+  diagnostics?: MonitorAlertDiagnostics;
+  events?: { ts: string; event: string; detail: Record<string, unknown> }[];
+}
+
+export interface MonitorAlertsResponse {
+  alerts: MonitorAlert[];
+  total: number;
+  limit: number;
+  offset: number;
+  open_total: number;
+}
+
+export interface MonitorCollectionStatus {
+  collector: {
+    enabled: boolean;
+    running: boolean;
+    last_tick_at: string | null;
+    last_success_at: string | null;
+    collection_count: number;
+    module_errors: Record<string, string>;
+    intervals: Record<string, number>;
+    thresholds: Record<string, number>;
+  };
+  modules: Record<string, MonitorFreshness>;
+  connection: MonitorConnectionsResponse["stats_24h"];
+  monitor_configured: boolean;
+  monitor_user: string | null;
+}
+
+export interface MonitorSettingsResponse {
+  values: Record<string, number>;
+  interval_keys: string[];
+  threshold_keys: string[];
+  defaults: Record<string, number>;
+  monitor_enabled: boolean;
+  monitor_configured: boolean;
+}
+
+export interface MonitorHistoryResponse {
+  module: string;
+  metric: string | null;
+  points: { ts: string; value?: number | null; dims?: Record<string, unknown>; status?: string; data?: Record<string, unknown> }[];
+  count: number;
+}

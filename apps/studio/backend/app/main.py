@@ -9,7 +9,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app import db, jobs, scheduler, store
 from app.config import settings
+from app.monitoring import collector as monitor_collector
+from app.monitoring import oracle as monitor_oracle
 from app.routers import jobs as jobs_router
+from app.routers import monitoring as monitoring_router
 from app.routers import schema as schema_router
 from app.routers import settings as settings_router
 from app.routers import status as status_router
@@ -21,9 +24,12 @@ async def lifespan(_: FastAPI):
     store.add_audit("server.start", "succeeded", f"console v{settings.version}")
     jobs.manager.start()
     scheduler.manager.start()
+    monitor_collector.manager.start()
     try:
         yield
     finally:
+        monitor_collector.manager.stop()
+        monitor_oracle.close_pool()
         scheduler.manager.stop()
         jobs.manager.stop()
         db.close_pool()
@@ -35,6 +41,7 @@ app.include_router(status_router.router, prefix="/api", tags=["status"])
 app.include_router(schema_router.router, prefix="/api", tags=["data"])
 app.include_router(jobs_router.router, prefix="/api", tags=["operations"])
 app.include_router(settings_router.router, prefix="/api", tags=["settings"])
+app.include_router(monitoring_router.router, prefix="/api", tags=["monitoring"])
 
 
 @app.get("/api/healthz")

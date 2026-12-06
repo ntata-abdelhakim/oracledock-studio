@@ -78,6 +78,16 @@ class Settings:
     backup_trash_days: int = _int("ORACLEDOCK_BACKUP_TRASH_DAYS", 7)
     notify_webhook: str = os.environ.get("ORACLEDOCK_NOTIFY_WEBHOOK", "")
     backup_copy_dir: str = os.environ.get("ORACLEDOCK_BACKUP_COPY_DIR", "")
+    monitor_enabled: bool = os.environ.get("ORACLEDOCK_MONITOR", "1") not in {
+        "0",
+        "false",
+        "no",
+    }
+    monitor_schema: str = os.environ.get("MONITOR_SCHEMA", "ORACLEDOCK_MONITOR")
+    monitor_password: str = field(
+        default_factory=lambda: os.environ.get("MONITOR_SCHEMA_PASSWORD", ""),
+        repr=False,
+    )
     scripts_dir: Path = SCRIPTS_DIR
     project_root: Path = PROJECT_ROOT
     frontend_dist: Path = FRONTEND_DIST

@@ -9,6 +9,7 @@ import { Audit } from "./pages/Audit";
 import { Backups } from "./pages/Backups";
 import { Tests } from "./pages/Tests";
 import { Logs } from "./pages/Logs";
+import { Observability } from "./pages/Observability";
 import { SettingsPage } from "./pages/Settings";
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Overview />} />
+        <Route path="observability" element={<Observability />} />
         <Route path="schema" element={<Schema />} />
         <Route path="data" element={<DataBrowser />} />
         <Route path="sql" element={<Workbench />} />

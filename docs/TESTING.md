@@ -238,6 +238,23 @@ the variable is unset.
 | `ORACLEDOCK_TEST_TIMEOUT` | `1200` | Health-wait ceiling in seconds |
 | `ORACLEDOCK_RUN_PERSISTENCE` | `0` | Enable recreate test |
 | `ORACLEDOCK_RUN_BACKUP_TESTS` | `0` | Enable backup/restore test |
+| `MONITOR_SCHEMA_PASSWORD` | empty | Enables the `ORACLEDOCK_MONITOR` user + observability Oracle metrics |
+| `ORACLEDOCK_MONITOR` | `1` | Set `0` to disable the monitoring collector |
+
+## Observability tests
+
+`tests/test_monitoring.py` (18 tests, Oracle fully mocked) covers settings
+get/patch, snapshot/sample round-trips, alert open/dedupe/acknowledge/
+resolve/reopen lifecycle, threshold rules, missing-metric suppression,
+connection-error classification, collector module isolation, stale handling
+and API response shape including a no-secrets check.
+`e2e/observability.spec.ts` checks the page renders with live *or* degraded
+data — it passes with the engine stopped because unavailable states are
+first-class.
+
+Live Oracle-side verification requires `MONITOR_SCHEMA_PASSWORD` set in `.env`
+and a restarted container; until then every Oracle module honestly reports
+`UNAVAILABLE`.
 
 ## What the persistence test does (and does not do)
 

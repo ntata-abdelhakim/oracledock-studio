@@ -121,6 +121,14 @@ recorded in the audit table.
   the verified `.dmp` and `.sha256` are copied there and the copy is re-hashed;
   failures are audit-logged as `backup.replicate` without failing the job. The
   target is outside the backups directory, so retention never prunes it.
+- **Database observability** — a read-only monitoring layer
+  (`app/monitoring/`) samples Oracle through a dedicated least-privilege
+  `ORACLEDOCK_MONITOR` user (provisioned only when
+  `MONITOR_SCHEMA_PASSWORD` is set) plus container stats via read-only
+  `docker stats`/`inspect`. A single collector thread stores bounded
+  snapshots/samples in `studio.db`, evaluates deterministic threshold rules
+  into deduplicated alerts with explainable diagnostics, and never executes,
+  kills or modifies anything inside Oracle. See ADR-012.
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
   rejects row locks and `SELECT INTO`, and the connection additionally runs
   inside `SET TRANSACTION READ ONLY`.
@@ -214,6 +222,7 @@ Pop-Location
 | Backups & Restore | `/backups` | Dump table with checksum state, download, restore, per-table manifests, verification logs, named backup schedules (interval/daily/weekly) with run-now, skip-next and guarded retention preview/apply |
 | Test Center | `/tests` | 6 acceptance checks, safe/full suites, recent runs |
 | Logs | `/logs` | Container/restore tabs, tail size, pause, download |
+| Observability | `/observability` | Database health, sessions, tablespaces, resources, invalid objects, long queries, alerts with explainable diagnostics, collection health |
 | Settings | `/settings` | Connection test, redacted env, paths, safety rules, theme |
 
 | | |
@@ -266,6 +275,22 @@ A full gallery: `overview.png`, `schema.png`, `data-browser.png`,
 | GET | `/api/logs?source=&tail=` | Container or restore logs |
 | GET | `/api/settings` | Redacted configuration |
 | POST | `/api/settings/test-connection` | Live connection probe |
+| GET | `/api/monitoring/overview` | Aggregated health/sessions/tablespace/resource/alert summary |
+| GET | `/api/monitoring/health` | Instance status, open mode, role, startup time |
+| GET | `/api/monitoring/uptime` | Oracle instance vs container uptime |
+| GET | `/api/monitoring/sessions` | Session counts + filterable/sortable rows from latest snapshot |
+| GET | `/api/monitoring/sessions/{sid}` | Single session detail (`?serial=`) |
+| GET | `/api/monitoring/tablespaces` | Permanent + temporary usage with thresholds |
+| GET | `/api/monitoring/resources` | Oracle CPU/SGA/PGA + container CPU/memory |
+| GET | `/api/monitoring/invalid-objects` | Invalid objects with owner/type/name filters |
+| GET | `/api/monitoring/long-queries` | Active sessions over the long-call threshold |
+| GET | `/api/monitoring/connections` | Connection check stats, events, classifications |
+| GET | `/api/monitoring/alerts` | Alert list with state/severity filters + diagnostics |
+| GET | `/api/monitoring/alerts/{id}` | Alert detail, lifecycle events, diagnostics |
+| POST | `/api/monitoring/alerts/{id}/acknowledge` | Acknowledge an open alert (no DB change) |
+| GET | `/api/monitoring/history?module=&metric=&since=` | Stored samples for charts |
+| GET | `/api/monitoring/collection-status` | Collector state, per-module status, connection stats |
+| GET/PATCH | `/api/monitoring/settings` | Intervals, thresholds, retention (PATCH audited) |
 
 ---
 
@@ -286,6 +311,7 @@ apps/studio/backend/
 │   ├── service.py       # status aggregation (cached)
 │   ├── jobs.py          # queue, worker, cancellation, wrapper invocation
 │   ├── scheduler.py     # multi-schedule rule engine, cross-process lock, verified auto-prune
+│   ├── monitoring/      # observability center: oracle queries, collector, anomaly engine, history
 │   ├── backups.py       # dump inventory, restore logs, validation, retention
 │   ├── evidence.py      # acceptance checks from docs/evidence
 │   └── routers/         # status, schema, jobs, settings

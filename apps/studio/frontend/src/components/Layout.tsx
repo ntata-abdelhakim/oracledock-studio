@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   Archive,
   ClipboardCheck,
   Database,
@@ -29,7 +30,10 @@ import { SignalStrip } from "./SignalStrip";
 const NAV = [
   {
     group: "Monitor",
-    items: [{ to: "/", label: "Overview", icon: LayoutDashboard }],
+    items: [
+      { to: "/", label: "Overview", icon: LayoutDashboard },
+      { to: "/observability", label: "Observability", icon: Activity },
+    ],
   },
   {
     group: "Explore",
@@ -57,6 +61,7 @@ const NAV = [
 
 const TITLES: Record<string, string> = {
   "/": "Platform overview",
+  "/observability": "Database observability",
   "/schema": "Schema explorer",
   "/data": "Data browser",
   "/sql": "SQL workbench",

@@ -18,6 +18,10 @@ services:
     environment:
       ORACLE_PWD: "${ORACLE_PWD:?ORACLE_PWD must be set in .env (see .env.example)}"
       DEMO_SCHEMA_PASSWORD: "${DEMO_SCHEMA_PASSWORD:?DEMO_SCHEMA_PASSWORD must be set in .env (see .env.example)}"
+      # Optional: enables the Database Observability Center's dedicated
+      # least-privilege monitoring user. Empty = monitoring reports
+      # UNAVAILABLE for Oracle-side metrics.
+      MONITOR_SCHEMA_PASSWORD: "${MONITOR_SCHEMA_PASSWORD:-}"
       ORACLE_CHARACTERSET: "${ORACLE_CHARACTERSET:-AL32UTF8}"
       DEMO_SCHEMA: "${DEMO_SCHEMA:-ORACLEDOCK_DEMO}"
       # The WSL2 VM only has ~3.75 GiB; keep SGA/PGA inside a predictable budget

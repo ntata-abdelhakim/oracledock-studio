@@ -413,7 +413,11 @@ The frontend builds with `tsc && vite build`. The current production bundle is a
 
 Those interactions are now captured as an executable Playwright suite using the installed Chrome binary. The suite asserts live status and component health, theme persistence, the `Ctrl K` palette, schema and data pages, the sample SELECT, `DELETE FROM employees` rejection with HTTP 400, the typed-token operations guard, backup inventory, the schedule save/pause round trip with a read-only retention preview, the restore proof manifest, audit chain verification with filters, signature and offline-bundle endpoints, the connection probe, the redacted environment fingerprint and mobile layout. It performs no lifecycle, backup-apply or restore action; the Operations test asserts that no `POST /api/ops/*` request is sent. All 17 checks passed in about two minutes against the running console.
 
+## 7.8 Database Observability Center
 
+A read-only monitoring layer (`app/monitoring/`, ADR-012) turns the console into a monitoring workstation without new infrastructure. A single daemon collector samples predefined read-only queries on configurable intervals — health and sessions every 30 s, tablespaces every 60 s, invalid objects every 5 minutes — through a dedicated `ORACLEDOCK_MONITOR` user holding `CREATE SESSION` plus `SELECT` on an explicit list of `V$*`/`DBA_*` views (provisioned by the bootstrap only when `MONITOR_SCHEMA_PASSWORD` is set; the demo schema is never granted DBA). Container CPU and memory come from read-only `docker stats --no-stream`/`inspect`; Oracle DB CPU is a documented `V$SYS_TIME_MODEL` delta — the two are never conflated.
+
+Results land in `studio.db` as bounded snapshots, numeric samples and latest-payload state; rows older than a configurable retention window are pruned hourly. A deterministic rule engine reconciles findings into deduplicated alerts with an OPEN/ACKNOWLEDGED/RESOLVED lifecycle, first/last-seen timestamps, incident duration and per-rule explainable diagnostics (what was measured, why it matters, labelled potential causes, suggested investigation). Alert open/resolve transitions join the signed audit trail; routine polling does not. The `/observability` page exposes eight tabs — overview cards, session explorer, tablespace utilisation with trends, resource charts, long-running queries, invalid objects, the alert centre and collection health — and the Overview page carries a compact monitoring summary. Every response carries `collected_at`/`status`/`stale`, so unavailable or stale data is always distinguishable from live zeros. Verified live with the Docker engine stopped: the collector runs, marks Oracle modules `UNAVAILABLE`, fires the unreachable and per-module alerts, and the UI renders the degraded state honestly.
 
 <div class="section-intro">
 <div class="big">08</div>
@@ -653,6 +657,7 @@ The wrappers already encoded the verified lifecycle, exit codes and safety check
 - API tests cover the duplicate-name, run-now-while-busy and retention-apply-while-busy 409s; the busy state is simulated with a job row rather than a real in-flight Data Pump export.
 - Retention apply was verified by unit and API tests against temporary directories, but was **not executed against the live archive**; the live evidence covers preview and a real scheduled backup only.
 - The cross-process lock is proven by a test that spawns a real second OS process against the same SQLite file; a full second console instance (two uvicorn processes) has not been run end-to-end.
+- Oracle-side observability queries are unit-tested against mocked `oracledb` results only; live verification against a running 26ai instance requires `MONITOR_SCHEMA_PASSWORD` and has not been executed end-to-end (Docker engine was down during implementation). The degraded path — engine stopped — is verified live.
 
 ## 12.2 Architectural limitations
 
@@ -664,6 +669,7 @@ The wrappers already encoded the verified lifecycle, exit codes and safety check
 - **No multi-user access control.** The console is loopback-only and unauthenticated by design.
 - **Windows-specific automation.** PowerShell 5.1 and Docker Desktop assumptions limit portability.
 - **Bundle size.** The frontend ships a ~1.2 MB JavaScript chunk; code-splitting the editor and charts would improve first paint.
+- **Monitoring scope.** The observability center is single-node and pull-based: no metric export (Prometheus/OTel), no alert routing beyond the job webhook, no anomaly detection beyond deterministic thresholds, and Oracle-side collection depends on the opt-in monitor user.
 - **Docker latency.** Status and metrics depend on Docker CLI calls; caching hides but does not remove the cost.
 
 ## 12.3 Future work

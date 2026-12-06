@@ -10,6 +10,18 @@ import type {
   HealthSnapshot,
   Job,
   LogPayload,
+  MonitorAlertsResponse,
+  MonitorAlert,
+  MonitorCollectionStatus,
+  MonitorConnectionsResponse,
+  MonitorHistoryResponse,
+  MonitorInvalidObjectsResponse,
+  MonitorLongQueriesResponse,
+  MonitorOverview,
+  MonitorResourcesResponse,
+  MonitorSessionsResponse,
+  MonitorSettingsResponse,
+  MonitorTablespacesResponse,
   PingResult,
   QueryHistory,
   RestoreLog,
@@ -190,4 +202,62 @@ export const api = {
   settings: () => request<SettingsInfo>("/settings"),
   testConnection: () =>
     request<PingResult>("/settings/test-connection", { method: "POST" }),
+
+  // Database Observability Center
+  monitorOverview: () => request<MonitorOverview>("/monitoring/overview"),
+  monitorTablespaces: () => request<MonitorTablespacesResponse>("/monitoring/tablespaces"),
+  monitorResources: () => request<MonitorResourcesResponse>("/monitoring/resources"),
+  monitorSessions: (params: Record<string, string | number | boolean | undefined> = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const suffix = search.toString();
+    return request<MonitorSessionsResponse>(`/monitoring/sessions${suffix ? `?${suffix}` : ""}`);
+  },
+  monitorSession: (sid: number, serial?: number) =>
+    request<{ session: Record<string, unknown>; collected_at: string | null; stale: boolean }>(
+      `/monitoring/sessions/${sid}${serial !== undefined ? `?serial=${serial}` : ""}`,
+    ),
+  monitorInvalidObjects: (params: Record<string, string | number | undefined> = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const suffix = search.toString();
+    return request<MonitorInvalidObjectsResponse>(`/monitoring/invalid-objects${suffix ? `?${suffix}` : ""}`);
+  },
+  monitorLongQueries: (params: Record<string, string | number | undefined> = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const suffix = search.toString();
+    return request<MonitorLongQueriesResponse>(`/monitoring/long-queries${suffix ? `?${suffix}` : ""}`);
+  },
+  monitorConnections: () => request<MonitorConnectionsResponse>("/monitoring/connections"),
+  monitorAlerts: (params: Record<string, string | number | undefined> = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const suffix = search.toString();
+    return request<MonitorAlertsResponse>(`/monitoring/alerts${suffix ? `?${suffix}` : ""}`);
+  },
+  monitorAlert: (id: number) => request<MonitorAlert>(`/monitoring/alerts/${id}`),
+  monitorAcknowledgeAlert: (id: number) =>
+    request<MonitorAlert>(`/monitoring/alerts/${id}/acknowledge`, { method: "POST", body: "{}" }),
+  monitorCollectionStatus: () => request<MonitorCollectionStatus>("/monitoring/collection-status"),
+  monitorHistory: (module: string, metric?: string, since?: string, limit = 1000) => {
+    const search = new URLSearchParams({ module, limit: String(limit) });
+    if (metric) search.set("metric", metric);
+    if (since) search.set("since", since);
+    return request<MonitorHistoryResponse>(`/monitoring/history?${search.toString()}`);
+  },
+  monitorSettings: () => request<MonitorSettingsResponse>("/monitoring/settings"),
+  monitorPatchSettings: (patch: { intervals?: Record<string, number>; thresholds?: Record<string, number>; retention_days?: number }) =>
+    request<{ values: Record<string, number> }>("/monitoring/settings", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
 };

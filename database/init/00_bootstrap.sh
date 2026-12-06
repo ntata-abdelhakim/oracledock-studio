@@ -69,6 +69,29 @@ if ! printf '%s' "$DEMO_SCHEMA_PASSWORD" | grep -qE '[A-Z]' \
   fail "DEMO_SCHEMA_PASSWORD must contain at least one uppercase letter, one lowercase letter and one digit"
 fi
 
+# Optional monitoring user. When MONITOR_SCHEMA_PASSWORD is set, a dedicated
+# least-privilege ORACLEDOCK_MONITOR account is provisioned for the
+# observability center. It receives SELECT on specific dynamic performance
+# and data dictionary views only - never DBA, never SYSDBA, never write
+# privileges on application objects.
+MONITOR_USER="${MONITOR_SCHEMA:-ORACLEDOCK_MONITOR}"
+MONITOR_PASSWORD="${MONITOR_SCHEMA_PASSWORD:-}"
+if [ -n "$MONITOR_PASSWORD" ]; then
+  printf '%s' "$MONITOR_USER" | grep -qE '^[A-Z][A-Z0-9_]{0,29}$' \
+    || fail "MONITOR_SCHEMA must be 1-30 characters, start with a letter, and use only A-Z, 0-9 and _"
+  if [ "${#MONITOR_PASSWORD}" -lt 12 ] || [ "${#MONITOR_PASSWORD}" -gt 30 ]; then
+    fail "MONITOR_SCHEMA_PASSWORD must be 12-30 characters long"
+  fi
+  if printf '%s' "$MONITOR_PASSWORD" | grep -qE '[^A-Za-z0-9._#$@!%^*?+-]'; then
+    fail "MONITOR_SCHEMA_PASSWORD contains a character outside A-Z a-z 0-9 . _ # \$ @ ! % ^ * ? + -"
+  fi
+  if ! printf '%s' "$MONITOR_PASSWORD" | grep -qE '[A-Z]' \
+     || ! printf '%s' "$MONITOR_PASSWORD" | grep -qE '[a-z]' \
+     || ! printf '%s' "$MONITOR_PASSWORD" | grep -qE '[0-9]'; then
+    fail "MONITOR_SCHEMA_PASSWORD must contain at least one uppercase letter, one lowercase letter and one digit"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # Wait for the instance to accept SYSDBA connections
 # ---------------------------------------------------------------------------
@@ -155,6 +178,67 @@ log "Provisioning schema user ${DEMO_USER} in ${PDB_NAME}..."
 "$SQLPLUS" -s -L / as sysdba @"$TMP_SQL" || fail "schema user provisioning failed"
 rm -f "$TMP_SQL"
 TMP_SQL=""
+
+# ---------------------------------------------------------------------------
+# Provision the dedicated monitoring user (opt-in via MONITOR_SCHEMA_PASSWORD)
+# ---------------------------------------------------------------------------
+if [ -n "$MONITOR_PASSWORD" ]; then
+  umask 077
+  TMP_SQL="$(mktemp /tmp/oracledock_monitor.XXXXXX.sql)" || fail "cannot create a temporary SQL file"
+  trap 'rm -f "$TMP_SQL"' RETURN 2>/dev/null || true
+
+  cat > "$TMP_SQL" <<SQL || fail "cannot write $TMP_SQL"
+SET DEFINE OFF
+ALTER SESSION SET CONTAINER = ${PDB_NAME};
+SET SERVEROUTPUT ON SIZE UNLIMITED
+SET FEEDBACK OFF
+SET VERIFY OFF
+SET ECHO OFF
+WHENEVER SQLERROR EXIT FAILURE
+
+DECLARE
+  v_users NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO v_users FROM dba_users WHERE username = '${MONITOR_USER}';
+  IF v_users = 0 THEN
+    EXECUTE IMMEDIATE 'CREATE USER ${MONITOR_USER} IDENTIFIED BY "${MONITOR_PASSWORD}"';
+    DBMS_OUTPUT.PUT_LINE('Created monitoring user ${MONITOR_USER}');
+  ELSE
+    EXECUTE IMMEDIATE 'ALTER USER ${MONITOR_USER} IDENTIFIED BY "${MONITOR_PASSWORD}"';
+    DBMS_OUTPUT.PUT_LINE('Monitoring user ${MONITOR_USER} already existed; password synchronised');
+  END IF;
+END;
+/
+
+GRANT CREATE SESSION TO ${MONITOR_USER};
+
+-- Dynamic performance views used by the observability collector.
+GRANT SELECT ON v\$instance       TO ${MONITOR_USER};
+GRANT SELECT ON v\$database       TO ${MONITOR_USER};
+GRANT SELECT ON v\$parameter      TO ${MONITOR_USER};
+GRANT SELECT ON v\$session        TO ${MONITOR_USER};
+GRANT SELECT ON v\$sys_time_model TO ${MONITOR_USER};
+GRANT SELECT ON v\$resource_limit TO ${MONITOR_USER};
+GRANT SELECT ON v\$sgainfo        TO ${MONITOR_USER};
+GRANT SELECT ON v\$pgastat        TO ${MONITOR_USER};
+GRANT SELECT ON v\$sql            TO ${MONITOR_USER};
+
+-- Data dictionary views for tablespace and object monitoring.
+GRANT SELECT ON dba_tablespaces      TO ${MONITOR_USER};
+GRANT SELECT ON dba_data_files       TO ${MONITOR_USER};
+GRANT SELECT ON dba_free_space       TO ${MONITOR_USER};
+GRANT SELECT ON dba_temp_files       TO ${MONITOR_USER};
+GRANT SELECT ON dba_temp_free_space  TO ${MONITOR_USER};
+GRANT SELECT ON dba_objects          TO ${MONITOR_USER};
+SQL
+
+  log "Provisioning monitoring user ${MONITOR_USER} in ${PDB_NAME}..."
+  "$SQLPLUS" -s -L / as sysdba @"$TMP_SQL" || fail "monitoring user provisioning failed"
+  rm -f "$TMP_SQL"
+  TMP_SQL=""
+else
+  log "MONITOR_SCHEMA_PASSWORD not set; observability center will report Oracle metrics as UNAVAILABLE"
+fi
 
 # ---------------------------------------------------------------------------
 # Apply the ordered SQL modules (01..05), unless already initialized
