@@ -33,6 +33,7 @@ scratch/
 # Studio console build artifacts and local state
 apps/studio/frontend/node_modules/
 apps/studio/frontend/dist/
+apps/studio/frontend/e2e/.auth/
 apps/studio/backend/data/
 .pytest_cache/
 

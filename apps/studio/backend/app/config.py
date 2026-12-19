@@ -88,6 +88,24 @@ class Settings:
         default_factory=lambda: os.environ.get("MONITOR_SCHEMA_PASSWORD", ""),
         repr=False,
     )
+
+    # Console authentication. The password is stored as a scrypt hash in .env
+    # whenever possible; the plaintext form is accepted for local development.
+    admin_user: str = os.environ.get("STUDIO_ADMIN_USER", "admin")
+    admin_password: str = field(
+        default_factory=lambda: os.environ.get("STUDIO_ADMIN_PASSWORD", ""),
+        repr=False,
+    )
+    admin_password_hash: str = field(
+        default_factory=lambda: os.environ.get("STUDIO_ADMIN_PASSWORD_HASH", ""),
+        repr=False,
+    )
+    session_ttl_hours: int = _int("STUDIO_SESSION_HOURS", 12)
+    session_cookie_secure: bool = os.environ.get(
+        "STUDIO_COOKIE_SECURE", "0"
+    ).lower() in {"1", "true", "yes"}
+    login_max_attempts: int = _int("STUDIO_LOGIN_MAX_ATTEMPTS", 8)
+    login_window_seconds: int = _int("STUDIO_LOGIN_WINDOW_SECONDS", 300)
     scripts_dir: Path = SCRIPTS_DIR
     project_root: Path = PROJECT_ROOT
     frontend_dist: Path = FRONTEND_DIST

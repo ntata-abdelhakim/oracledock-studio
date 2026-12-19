@@ -6,6 +6,7 @@ oracledb boundary is ``app.monitoring.oracle.query`` / ``ping``.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -14,11 +15,13 @@ from fastapi.testclient import TestClient
 from app import store
 from app.main import app
 from app.monitoring import anomaly, collector, history, oracle
+from conftest import login
 
 
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as test_client:
+        login(test_client)
         yield test_client
 
 
@@ -142,6 +145,25 @@ def test_anomaly_tablespace_thresholds() -> None:
     assert all(f["subject"] != "TEMP-ish" for f in findings)
 
 
+def test_anomaly_tablespace_prefers_risk_over_allocation() -> None:
+    """Autoextensible tablespaces near 100% of allocation are not degraded.
+
+    SYSTEM/SYSAUX datafiles are preallocated, so their current allocation is
+    routinely full while the autoextend ceiling leaves plenty of headroom.
+    Alerts must follow ``risk_pct`` (of the ceiling), not ``usage_pct`` (of the
+    current allocation).
+    """
+    snap = {"tablespaces": {"status": "ok", "data": {"permanent": [
+        {"tablespace_name": "SYSTEM", "usage_pct": 98.0, "risk_pct": 12.0},
+        {"tablespace_name": "USERS", "usage_pct": 40.0, "risk_pct": 93.0},
+    ]}}}
+    findings = anomaly.evaluate(snap, history.get_settings(),
+                                {"connection_ok": True})
+    rules = {(f["rule"], f["subject"]) for f in findings}
+    assert ("tablespace_critical", "USERS") in rules
+    assert all(subject != "SYSTEM" for _, subject in rules)
+
+
 def test_anomaly_no_finding_when_metric_missing() -> None:
     """Unavailable modules must not produce anomaly findings."""
     snap = {"tablespaces": {"status": "unavailable", "data": {}, "error": "ORA-00942"}}
@@ -214,6 +236,7 @@ def test_collector_tick_collects_and_stores(monkeypatch: pytest.MonkeyPatch) -> 
             "tablespace_name": "USERS", "status": "ONLINE", "contents": "PERMANENT",
             "allocated_gb": 1.0, "allocated_mb": 1024.0, "used_mb": 900.0,
             "free_mb": 124.0, "autoext_count": 1, "max_gb": 2.0,
+            "max_bytes": 2147483648.0,
             "allocated_bytes": 1073741824.0, "free_bytes": 130023424.0,
         }],
         "dba_temp_files": [],
@@ -252,6 +275,10 @@ def test_collector_tick_collects_and_stores(monkeypatch: pytest.MonkeyPatch) -> 
     ts_data = history.latest_snapshot("tablespaces")["data"]
     users = ts_data["permanent"][0]
     assert users["usage_pct"] == pytest.approx(87.9, abs=0.2)
+    # The 2 GB autoextend ceiling drops the real risk below the 75% warning.
+    assert users["risk_pct"] == pytest.approx(43.9, abs=0.3)
+    assert users["max_possible_mb"] == pytest.approx(2048.0, abs=1.0)
+    assert not any(a["rule"].startswith("tablespace") for a in history.list_alerts())
     assert users["contents"] == "PERMANENT"
 
     # Long query 400s >= crit(300) -> CRITICAL alert opened.
@@ -375,3 +402,43 @@ def test_no_secrets_in_monitoring_responses(client: TestClient) -> None:
         assert secret not in body
         assert "IDENTIFIED BY" not in body
         assert "ORA-01017" not in body or "credentials rejected" in body
+
+
+def test_oracle_query_normalises_uppercase_column_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Oracle returns unquoted aliases in upper case; the contract is lower case.
+
+    Every collector module reads lower-case keys, so a missing normalisation
+    here silently blanks every metric even with valid credentials.
+    """
+    class FakeCursor:
+        description = [("INSTANCE_NAME", None), ("DB_CPU", None)]
+        arraysize = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, *args, **kwargs):
+            return None
+
+        def fetchall(self):
+            return [("FREE", 42)]
+
+    class FakeConnection:
+        call_timeout = 0
+
+        def cursor(self):
+            return FakeCursor()
+
+    @contextmanager
+    def fake_connection():
+        yield FakeConnection()
+
+    monkeypatch.setattr(oracle, "connection", fake_connection)
+    rows = oracle.query("SELECT 1 AS x FROM dual")
+    assert rows[0]["instance_name"] == "FREE"
+    assert rows[0]["db_cpu"] == 42
+    assert "INSTANCE_NAME" not in rows[0]
+    assert rows[0]["_duration_ms"] >= 0

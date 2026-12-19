@@ -77,7 +77,11 @@ def evaluate(snapshot: dict[str, dict[str, Any] | None],
     # --- Tablespaces ---------------------------------------------------------------
     if ok("tablespaces"):
         for ts in data("tablespaces").get("permanent", []):
-            pct = ts.get("usage_pct")
+            # Measure against the autoextend ceiling when known; fall back to
+            # the allocation fill for older snapshots / fixtures.
+            pct = ts.get("risk_pct")
+            if pct is None:
+                pct = ts.get("usage_pct")
             if pct is None:
                 continue
             name = ts.get("tablespace_name", "?")

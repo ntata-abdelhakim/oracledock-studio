@@ -243,18 +243,23 @@ the variable is unset.
 
 ## Observability tests
 
-`tests/test_monitoring.py` (18 tests, Oracle fully mocked) covers settings
+`tests/test_monitoring.py` (20 tests, Oracle fully mocked) covers settings
 get/patch, snapshot/sample round-trips, alert open/dedupe/acknowledge/
 resolve/reopen lifecycle, threshold rules, missing-metric suppression,
-connection-error classification, collector module isolation, stale handling
-and API response shape including a no-secrets check.
+connection-error classification, Oracle's upper-case column-name
+normalisation, autoextend-aware tablespace risk, collector module isolation,
+stale handling and API response shape including a no-secrets check.
 `e2e/observability.spec.ts` checks the page renders with live *or* degraded
 data — it passes with the engine stopped because unavailable states are
 first-class.
 
-Live Oracle-side verification requires `MONITOR_SCHEMA_PASSWORD` set in `.env`
-and a restarted container; until then every Oracle module honestly reports
-`UNAVAILABLE`.
+Live Oracle-side verification passes once `MONITOR_SCHEMA_PASSWORD` is set in
+`.env` and the container has provisioned `ORACLEDOCK_MONITOR`. The monitoring
+user receives only `SELECT` on the fixed `V_$` views and the DBA_* capacity
+views (Oracle rejects grants on the `V$` synonyms with ORA-02030), the
+collector reports `HEALTHY`, and tablespace risk is evaluated against each
+datafile's autoextend ceiling so preallocated SYSTEM/SYSAUX datafiles do not
+raise false CRITICAL alerts.
 
 ## What the persistence test does (and does not do)
 

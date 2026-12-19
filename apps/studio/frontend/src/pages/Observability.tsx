@@ -19,7 +19,7 @@ import {
   YAxis,
 } from "recharts";
 import { api, ApiError } from "../lib/api";
-import { fmtDate, fmtDuration, fmtNumber, timeAgo, type Tone } from "../lib/format";
+import { fmtBytes, fmtDate, fmtDuration, fmtNumber, timeAgo, type Tone } from "../lib/format";
 import type {
   MonitorAlert,
   MonitorCollectionStatus,
@@ -473,35 +473,47 @@ function TablespacesTab() {
             <thead>
               <tr>
                 <th>Tablespace</th><th>Status</th><th>Allocated</th><th>Used</th><th>Free</th>
-                <th>Max possible</th><th>Usage</th><th>Autoextend</th>
+                <th>Max possible</th><th>Usage of max</th><th>Autoextend</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((t) => (
+              {rows.map((t) => {
+                const risk = t.risk_pct ?? t.usage_pct;
+                const mb = (v: number | null | undefined) =>
+                  v === null || v === undefined ? "n/a" : fmtBytes(v * 1048576);
+                const riskLabel = risk === null ? "n/a"
+                  : risk > 0 && risk < 0.1 ? "<0.1%" : `${risk}%`;
+                return (
                 <tr key={t.tablespace_name}>
                   <td className="font-semibold">{t.tablespace_name}</td>
                   <td><Badge tone={t.status_level === "CRITICAL" ? "danger" : t.status_level === "WARNING" ? "warn" : t.status_level === "OK" ? "success" : "neutral"}>{t.status_level ?? t.status ?? "?"}</Badge></td>
-                  <td className="tabular">{t.allocated_mb !== null ? `${fmtNumber(Math.round(t.allocated_mb))} MB` : "n/a"}</td>
-                  <td className="tabular">{t.used_mb !== null ? `${fmtNumber(Math.round(t.used_mb))} MB` : "n/a"}</td>
-                  <td className="tabular">{t.free_mb !== null ? `${fmtNumber(Math.round(t.free_mb))} MB` : "n/a"}</td>
-                  <td className="tabular muted">{t.max_possible_mb ? `${fmtNumber(Math.round(t.max_possible_mb))} MB` : "—"}</td>
+                  <td className="tabular">{mb(t.allocated_mb)}</td>
+                  <td className="tabular">{mb(t.used_mb)}</td>
+                  <td className="tabular">{mb(t.free_mb)}</td>
+                  <td className="tabular muted">{t.max_possible_mb ? mb(t.max_possible_mb) : "—"}</td>
                   <td>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2" title={t.usage_pct !== null ? `${t.usage_pct}% of the current allocation is used` : undefined}>
                       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--border)]">
                         <div
                           className="h-full rounded-full"
                           style={{
-                            width: `${Math.min(t.usage_pct ?? 0, 100)}%`,
-                            background: (t.usage_pct ?? 0) >= 90 ? "var(--danger)" : (t.usage_pct ?? 0) >= 75 ? "var(--warn)" : "var(--success)",
+                            width: `${Math.min(risk ?? 0, 100)}%`,
+                            background: (risk ?? 0) >= 90 ? "var(--danger)" : (risk ?? 0) >= 75 ? "var(--warn)" : "var(--success)",
                           }}
                         />
                       </div>
-                      <span className="tabular text-[11px] font-semibold">{t.usage_pct !== null ? `${t.usage_pct}%` : "n/a"}</span>
+                      <div className="leading-tight">
+                        <span className="tabular text-[11px] font-semibold">{riskLabel}</span>
+                        {t.usage_pct !== null && t.risk_pct !== null && t.usage_pct !== t.risk_pct ? (
+                          <div className="faint text-[10px] tabular">alloc {t.usage_pct}%</div>
+                        ) : null}
+                      </div>
                     </div>
                   </td>
                   <td className="muted text-[11px]">{t.autoext_count ? `${t.autoext_count} file(s)` : "—"}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -6,10 +6,13 @@ import {
   ShieldCheck,
   Sun,
   TestTube2,
+  UserRound,
   Wand2,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { useTheme } from "../lib/theme";
+import { fmtDate } from "../lib/format";
 import { FingerprintPanel } from "../components/FingerprintPanel";
 import {
   Badge,
@@ -26,6 +29,7 @@ export function SettingsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { dark, toggle } = useTheme();
+  const { user } = useAuth();
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60000 });
   const fingerprint = useQuery({
     queryKey: ["fingerprint"],
@@ -68,6 +72,44 @@ export function SettingsPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Card className="p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="card-title flex items-center gap-2">
+                <UserRound size={15} className="text-[var(--muted)]" /> Operator account
+              </div>
+              <div className="muted text-[11px]">Single-admin access enforced by the backend</div>
+            </div>
+            <Badge tone="teal">
+              <ShieldCheck size={11} /> session active
+            </Badge>
+          </div>
+          <dl className="space-y-2 text-[12px]">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2">
+              <dt className="muted">Username</dt>
+              <dd className="mono">{user?.username ?? "operator"}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2">
+              <dt className="muted">Role</dt>
+              <dd>{user?.role ?? "Administrator"}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2">
+              <dt className="muted">Signed in</dt>
+              <dd className="mono text-[11px]">{fmtDate(user?.session.created_at)}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="muted">Session expires</dt>
+              <dd className="mono text-[11px]">{fmtDate(user?.session.expires_at)}</dd>
+            </div>
+          </dl>
+          <div className="mt-3">
+            <InlineNote tone="neutral">
+              The password is stored as a scrypt hash in <span className="code-inline">.env</span>.
+              Sign-in and sign-out are written to the signed audit trail.
+            </InlineNote>
+          </div>
+        </Card>
+
         <Card className="p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between">
             <div>

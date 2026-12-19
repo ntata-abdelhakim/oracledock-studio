@@ -10,11 +10,13 @@ from fastapi.testclient import TestClient
 
 from app import backups, fingerprint, health, store
 from app.main import app
+from conftest import login
 
 
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as test_client:
+        login(test_client)
         yield test_client
 
 
@@ -361,6 +363,9 @@ def test_retention_api_history_keep(
     )
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "api_hist.db")
     store.init_db()
+    # The session row lives in the module-scoped database, so re-authenticate
+    # against the freshly swapped one.
+    login(client)
 
     (directory / "restore_old.log").write_text("old\n", encoding="utf-8")
     old_stamp = time.time() - 3600

@@ -98,7 +98,8 @@ SELECT ts.tablespace_name,
              / 1048576, 1)                                  AS free_mb,
        SUM(CASE WHEN df.autoextensible = 'YES' THEN 1 ELSE 0 END)
                                                          AS autoext_count,
-       MAX(df.maxbytes) / 1073741824                        AS max_gb,
+       ROUND(SUM(df.maxbytes) / 1073741824, 3)              AS max_gb,
+       SUM(df.maxbytes)                                     AS max_bytes,
        SUM(df.bytes)                                        AS allocated_bytes,
        NVL((SELECT SUM(fs.bytes)
              FROM   dba_free_space fs
@@ -117,7 +118,7 @@ SELECT ts.tablespace_name,
        ts.status,
        ROUND(SUM(tf.bytes) / 1073741824, 3)                 AS allocated_gb,
        ROUND(SUM(tf.bytes) / 1048576, 1)                    AS allocated_mb,
-       ROUND(NVL((SELECT SUM(tfs.bytes)
+       ROUND(NVL((SELECT SUM(tfs.free_space)
                    FROM   dba_temp_free_space tfs
                    WHERE  tfs.tablespace_name = ts.tablespace_name), 0)
              / 1048576, 1)                                  AS free_mb

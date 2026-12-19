@@ -171,10 +171,10 @@ export function Overview() {
               </span>
             </div>
             <div className="eyebrow mt-7">Live container</div>
-            <h1 className="mt-2 text-[38px] font-semibold leading-[1.02] tracking-[-0.06em] sm:text-[50px]">
+            <h1 className="hero-headline mt-3 text-[40px] sm:text-[54px]">
               Live database.
               <br />
-              <span className="text-[var(--accent)]">Proven guarantees.</span>
+              <span className="hero-accent">Proven guarantees.</span>
             </h1>
             <p className="muted mt-4 max-w-xl text-[12.5px] leading-relaxed">
               Operate the container, inspect the live schema, run guarded SQL, and verify

@@ -176,11 +176,18 @@ else {
 }
 
 try {
-    $null = Invoke-WebRequest -Uri 'http://127.0.0.1:8090/api/status' -UseBasicParsing -TimeoutSec 90
+    $null = Invoke-WebRequest -Uri 'http://127.0.0.1:8090/api/healthz' -UseBasicParsing -TimeoutSec 90
     Add-Check 'Console endpoint' 'PASS' '127.0.0.1:8090 responds'
 }
 catch {
-    Add-Check 'Console endpoint' 'WARN' 'console is not running; start with .\scripts\studio.ps1'
+    $statusCode = $null
+    try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { }
+    if ($statusCode -eq 401) {
+        Add-Check 'Console endpoint' 'PASS' '127.0.0.1:8090 responds (sign-in required)'
+    }
+    else {
+        Add-Check 'Console endpoint' 'WARN' 'console is not running; start with .\scripts\studio.ps1'
+    }
 }
 
 $e2eEvidence = Join-Path $script:ProjectRoot 'docs\evidence\e2e.txt'

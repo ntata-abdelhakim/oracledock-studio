@@ -219,22 +219,29 @@ class MonitoringCollector:
             allocated = _to_float(r.get("allocated_bytes")) or 0.0
             free = _to_float(r.get("free_bytes")) or 0.0
             used = max(allocated - free, 0.0)
-            max_bytes = _to_float(r.get("max_gb"))
-            # max_gb is only meaningful for autoextensible filesets; sum of
-            # maxbytes across files approximates the ceiling.
-            max_mb = (max_bytes or 0) * 1024 if max_bytes else None
+            # A datafile's MAXBYTES is its autoextend ceiling; summing the
+            # datafiles gives the largest size the tablespace can grow to.
+            # Preallocated SYSTEM/SYSAUX datafiles routinely sit near 100% of
+            # their *current* allocation while still having ample headroom, so
+            # utilisation is measured against the ceiling when one exists.
+            max_bytes = _to_float(r.get("max_bytes")) or 0.0
+            ceiling = max(max_bytes, allocated)
+            max_mb = round(max_bytes / 1048576, 1) if max_bytes else None
+            allocated_mb = round(allocated / 1048576, 1)
             pct = round(100.0 * used / allocated, 1) if allocated else None
+            risk_pct = round(100.0 * used / ceiling, 1) if ceiling else None
             permanent.append({
                 "tablespace_name": r.get("tablespace_name"),
                 "status": r.get("status"),
                 "contents": "PERMANENT",
-                "allocated_mb": round(allocated / 1048576, 1),
+                "allocated_mb": allocated_mb,
                 "used_mb": round(used / 1048576, 1),
                 "free_mb": round(free / 1048576, 1),
                 "usage_pct": pct,
+                "risk_pct": risk_pct,
                 "autoext_count": int(r.get("autoext_count") or 0),
                 "max_mb": max_mb,
-                "max_possible_mb": max_mb if max_mb and max_mb > allocated / 1048576 else None,
+                "max_possible_mb": max_mb if max_mb and max_mb > allocated_mb else None,
             })
         temporary = []
         for r in temp:
@@ -250,6 +257,7 @@ class MonitoringCollector:
                 "used_mb": used_mb,
                 "free_mb": free_mb,
                 "usage_pct": pct,
+                "risk_pct": pct,
                 "autoext_count": None,
                 "max_mb": None,
                 "max_possible_mb": None,
@@ -259,8 +267,11 @@ class MonitoringCollector:
                                 {"permanent": permanent, "temporary": temporary,
                                  "collected_at": ts})
         for item in permanent:
-            if item["usage_pct"] is not None:
-                history.record_sample(ts, "tablespace_usage_pct", item["usage_pct"],
+            # The trend and the alert rules track risk against the growth
+            # ceiling, not the fill level of the current allocation.
+            value = item.get("risk_pct")
+            if value is not None:
+                history.record_sample(ts, "tablespace_usage_pct", value,
                                       {"tablespace": item["tablespace_name"]})
 
     def collect_resources(self, cfg: dict[str, Any]) -> None:

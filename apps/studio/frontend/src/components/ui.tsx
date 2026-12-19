@@ -137,7 +137,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      {icon ? <div className="muted mb-1">{icon}</div> : null}
+      {icon ? <div className="empty-state-icon mb-1.5">{icon}</div> : null}
       <div className="text-[14px] font-semibold">{title}</div>
       {description ? <div className="muted max-w-md text-[12.5px]">{description}</div> : null}
       {action ? <div className="mt-2">{action}</div> : null}
@@ -178,7 +178,7 @@ export function Tabs({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="tabs">
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -252,7 +252,7 @@ export function Dialog({
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
           <div>
-            <div className="text-[15px] font-semibold">{title}</div>
+            <div className="dialog-title text-[15px] font-semibold">{title}</div>
             {description ? <div className="muted mt-1 text-[12.5px]">{description}</div> : null}
           </div>
           <button
@@ -357,7 +357,13 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
   };
 
   return (
-    <button type="button" className="btn btn-ghost btn-sm" onClick={copy} title="Copy to clipboard">
+    <button
+      type="button"
+      className={`btn btn-ghost ${label ? "btn-sm" : "btn-icon-sm"}`}
+      onClick={copy}
+      title="Copy to clipboard"
+      aria-label={label ? undefined : "Copy to clipboard"}
+    >
       {copied ? <Check size={13} className="text-[var(--success)]" /> : <Copy size={13} />}
       {label ? <span>{copied ? "Copied" : label}</span> : null}
     </button>
@@ -382,7 +388,7 @@ export function InlineNote({
       <Info size={15} />
     );
   return (
-    <div className={`tone-${tone} flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[12px]`}>
+    <div className={`inline-note tone-${tone} flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[12px]`}>
       <span className="mt-0.5 shrink-0">{icon}</span>
       <div className="min-w-0 leading-relaxed">{children}</div>
     </div>

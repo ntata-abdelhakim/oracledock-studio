@@ -118,8 +118,12 @@ def query(sql_text: str, params: dict[str, Any] | None = None, timeout_ms: int =
             rows = cur.fetchall()
             names = [column_name(cur.description, i) for i in range(len(cur.description))]
     duration_ms = int((time.perf_counter() - started) * 1000)
+    # Oracle returns unquoted column names in upper case. The collector and the
+    # API contract use lower-case keys, so normalise here once instead of
+    # forcing every predefined query to quote its aliases.
     return [
-        {"_duration_ms": duration_ms, **{n: cell(v) for n, v in zip(names, row)}}
+        {"_duration_ms": duration_ms,
+         **{n.lower(): cell(v) for n, v in zip(names, row)}}
         for row in rows
     ]
 

@@ -8,6 +8,8 @@ const chromeCandidates = [
 ];
 const executablePath = chromeCandidates.find((candidate) => existsSync(candidate));
 
+const STORAGE_STATE = "e2e/.auth/state.json";
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 90_000,
@@ -24,4 +26,16 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
+  projects: [
+    {
+      name: "auth-setup",
+      testMatch: /auth\.setup\.ts/,
+    },
+    {
+      name: "chromium",
+      dependencies: ["auth-setup"],
+      testIgnore: /auth\.setup\.ts/,
+      use: { storageState: STORAGE_STATE },
+    },
+  ],
 });

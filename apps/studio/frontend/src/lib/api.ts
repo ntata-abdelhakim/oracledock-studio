@@ -2,6 +2,8 @@ import type {
   Acceptance,
   AuditPage,
   AuditVerification,
+  AuthStatus,
+  AuthUser,
   BackupSchedule,
   DataPage,
   DiskGuard,
@@ -48,6 +50,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
@@ -61,6 +64,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     body = text;
   }
   if (!response.ok) {
+    const basePath = path.split("?")[0];
+    if (
+      response.status === 401 &&
+      basePath !== "/auth/login" &&
+      basePath !== "/auth/me" &&
+      basePath !== "/auth/status"
+    ) {
+      window.dispatchEvent(new Event("studio:unauthorized"));
+    }
     const detail =
       body && typeof body === "object" && "detail" in body
         ? (body as { detail: unknown }).detail
@@ -74,6 +86,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>("/auth/status"),
+  login: (username: string, password: string) =>
+    request<AuthUser>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST", body: "{}" }),
+  me: () => request<AuthUser>("/auth/me"),
+
   status: () => request<Status>("/status"),
   health: (force = false) => request<HealthSnapshot>(`/health${force ? "?force=true" : ""}`),
   fingerprint: (force = false) =>

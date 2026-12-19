@@ -446,7 +446,7 @@ export function Backups() {
                           </span>
                         </div>
                       </td>
-                      <td className="tabular">{fmtBytes(dump.size_bytes)}</td>
+                      <td className="tabular whitespace-nowrap">{fmtBytes(dump.size_bytes)}</td>
                       <td className="faint">{fmtDate(dump.modified)}</td>
                       <td>
                         <div className="flex flex-wrap items-center gap-1.5">

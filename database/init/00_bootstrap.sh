@@ -213,15 +213,17 @@ END;
 GRANT CREATE SESSION TO ${MONITOR_USER};
 
 -- Dynamic performance views used by the observability collector.
-GRANT SELECT ON v\$instance       TO ${MONITOR_USER};
-GRANT SELECT ON v\$database       TO ${MONITOR_USER};
-GRANT SELECT ON v\$parameter      TO ${MONITOR_USER};
-GRANT SELECT ON v\$session        TO ${MONITOR_USER};
-GRANT SELECT ON v\$sys_time_model TO ${MONITOR_USER};
-GRANT SELECT ON v\$resource_limit TO ${MONITOR_USER};
-GRANT SELECT ON v\$sgainfo        TO ${MONITOR_USER};
-GRANT SELECT ON v\$pgastat        TO ${MONITOR_USER};
-GRANT SELECT ON v\$sql            TO ${MONITOR_USER};
+-- Grant on the underlying fixed V_$ views: Oracle rejects GRANT on the
+-- V$ synonyms with ORA-02030 ("can only select from fixed tables/views").
+GRANT SELECT ON v_\$instance       TO ${MONITOR_USER};
+GRANT SELECT ON v_\$database       TO ${MONITOR_USER};
+GRANT SELECT ON v_\$parameter      TO ${MONITOR_USER};
+GRANT SELECT ON v_\$session        TO ${MONITOR_USER};
+GRANT SELECT ON v_\$sys_time_model TO ${MONITOR_USER};
+GRANT SELECT ON v_\$resource_limit TO ${MONITOR_USER};
+GRANT SELECT ON v_\$sgainfo        TO ${MONITOR_USER};
+GRANT SELECT ON v_\$pgastat        TO ${MONITOR_USER};
+GRANT SELECT ON v_\$sql            TO ${MONITOR_USER};
 
 -- Data dictionary views for tablespace and object monitoring.
 GRANT SELECT ON dba_tablespaces      TO ${MONITOR_USER};

@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Archive,
+  ChevronDown,
   ClipboardCheck,
   Database,
   Gauge,
   LayoutDashboard,
+  LogOut,
   Menu,
   Moon,
   ScrollText,
@@ -17,9 +19,11 @@ import {
   Sun,
   Table2,
   TerminalSquare,
+  UserRound,
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { fmtDuration, shortDigest, type Tone } from "../lib/format";
 import { useTheme } from "../lib/theme";
 import { Dot, Spinner, StatusPill } from "./ui";
@@ -59,18 +63,18 @@ const NAV = [
   },
 ];
 
-const TITLES: Record<string, string> = {
-  "/": "Platform overview",
-  "/observability": "Database observability",
-  "/schema": "Schema explorer",
-  "/data": "Data browser",
-  "/sql": "SQL workbench",
-  "/operations": "Operations center",
-  "/audit": "Audit trail",
-  "/backups": "Backups & recovery",
-  "/tests": "Test center",
-  "/logs": "Logs",
-  "/settings": "Settings",
+const TITLES: Record<string, { title: string; crumb: string }> = {
+  "/": { title: "Platform overview", crumb: "Monitor" },
+  "/observability": { title: "Database observability", crumb: "Monitor" },
+  "/schema": { title: "Schema explorer", crumb: "Explore" },
+  "/data": { title: "Data browser", crumb: "Explore" },
+  "/sql": { title: "SQL workbench", crumb: "Explore" },
+  "/operations": { title: "Operations center", crumb: "Operate" },
+  "/audit": { title: "Audit trail", crumb: "Operate" },
+  "/backups": { title: "Backups & recovery", crumb: "Operate" },
+  "/tests": { title: "Test center", crumb: "Operate" },
+  "/logs": { title: "Logs", crumb: "Operate" },
+  "/settings": { title: "Settings", crumb: "System" },
 };
 
 const MOBILE_NAV = [
@@ -82,9 +86,14 @@ const MOBILE_NAV = [
 
 export function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { dark, toggle } = useTheme();
+  const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [userOpen, setUserOpen] = useState(false);
+  const userRef = useRef<HTMLDivElement>(null);
 
   const status = useQuery({
     queryKey: ["status"],
@@ -96,6 +105,7 @@ export function Layout() {
 
   useEffect(() => {
     setMobileOpen(false);
+    setUserOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -108,6 +118,17 @@ export function Layout() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
+
+  useEffect(() => {
+    if (!userOpen) return;
+    const handler = (event: MouseEvent) => {
+      if (userRef.current && !userRef.current.contains(event.target as Node)) {
+        setUserOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handler);
+    return () => window.removeEventListener("mousedown", handler);
+  }, [userOpen]);
 
   const health = status.data?.container.health;
   const signal = status.data
@@ -126,23 +147,32 @@ export function Layout() {
         : signal
           ? "danger"
           : "neutral";
-  const title = TITLES[location.pathname] ?? "OracleDock Studio";
+  const page = TITLES[location.pathname] ?? { title: "OracleDock Studio", crumb: "Workspace" };
+  const displayName = user?.username ?? "operator";
+  const initials = displayName.slice(0, 2).toUpperCase();
+
+  const signOut = async () => {
+    setUserOpen(false);
+    await logout();
+    queryClient.clear();
+    navigate("/login", { replace: true });
+  };
 
   return (
     <div className="min-h-screen">
       {mobileOpen ? (
         <div
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[2px] lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       ) : null}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[264px] flex-col border-r border-[var(--border)] bg-[var(--panel)] shadow-2xl shadow-black/5 transition-transform duration-200 lg:translate-x-0 lg:shadow-none ${
+        className={`app-sidebar fixed inset-y-0 left-0 z-50 flex w-[268px] flex-col transition-transform duration-200 lg:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between px-5 pb-5 pt-6">
+        <div className="sidebar-brand flex items-center justify-between px-5 pb-6 pt-6">
           <Logo />
           <button
             type="button"
@@ -154,7 +184,7 @@ export function Layout() {
           </button>
         </div>
 
-        <nav className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+        <nav className="sidebar-nav scroll-thin flex-1 space-y-6 overflow-y-auto px-3 pb-4">
           {NAV.map((group) => (
             <div key={group.group}>
               <div className="mb-2 flex items-center gap-2 px-2.5">
@@ -178,7 +208,7 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="border-t border-[var(--border)] p-3">
+        <div className="sidebar-foot space-y-2 border-t border-[var(--border)] p-3">
           <div className="status-panel">
             <div className="status-panel-head">
               <div>
@@ -229,15 +259,29 @@ export function Layout() {
               v{status.data?.app.version ?? "1.0.0"} · loopback only
             </div>
           </div>
+
+          <div className="user-strip">
+            <span className="user-avatar user-avatar-sm">{initials}</span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[11px] font-semibold">{displayName}</div>
+              <div className="faint truncate text-[9.5px]">{user?.role ?? "Operator"}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-icon-sm"
+              onClick={() => void signOut()}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut size={14} />
+            </button>
+          </div>
         </div>
       </aside>
 
-      <div className="lg:pl-[264px]">
-        <header
-          className="sticky top-0 z-30 border-b border-[var(--border)] backdrop-blur-xl"
-          style={{ background: "color-mix(in srgb, var(--panel) 78%, transparent)" }}
-        >
-          <div className="mx-auto flex h-[68px] max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-10">
+      <div className="lg:pl-[268px]">
+        <header className="app-header">
+          <div className="mx-auto flex h-[66px] max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-10">
             <button
               type="button"
               className="btn btn-ghost btn-icon lg:hidden"
@@ -247,9 +291,13 @@ export function Layout() {
               <Menu size={18} />
             </button>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13.5px] font-bold tracking-[-0.01em]">{title}</div>
-              <div className="faint truncate text-[10px]">
-                OracleDock Studio · containerized Oracle 26ai Free
+              <div className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">
+                <span>{page.crumb}</span>
+                <span className="opacity-50">/</span>
+                <span className="text-[var(--muted)]">Workspace</span>
+              </div>
+              <div className="app-header-title mt-0.5 truncate text-[14.5px]">
+                {page.title}
               </div>
             </div>
             <span className="hidden items-center gap-2 md:inline-flex">
@@ -259,14 +307,9 @@ export function Layout() {
               </span>
             </span>
             <span className="hidden h-4 w-px bg-[var(--border)] md:block" />
-            <span className="code-inline hidden xl:inline-flex">
-              {status.data
-                ? `${status.data.endpoint.host}:${status.data.endpoint.port}/${status.data.endpoint.service}`
-                : "127.0.0.1:1521/FREEPDB1"}
-            </span>
             <button
               type="button"
-              className="command-trigger hidden md:flex"
+              className="command-trigger hidden xl:flex"
               onClick={() => setPaletteOpen(true)}
               aria-label="Search the console"
             >
@@ -283,6 +326,67 @@ export function Layout() {
             >
               {dark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
+            <div className="relative" ref={userRef}>
+              <button
+                type="button"
+                className="user-chip"
+                onClick={() => setUserOpen((current) => !current)}
+                aria-haspopup="menu"
+                aria-expanded={userOpen}
+                aria-label="Account menu"
+                data-testid="user-menu-trigger"
+              >
+                <span className="user-avatar">{initials}</span>
+                <span className="hidden text-left sm:block">
+                  <span className="block text-[11px] font-semibold leading-tight">
+                    {displayName}
+                  </span>
+                  <span className="faint block text-[9px] leading-tight">
+                    {user?.role ?? "Operator"}
+                  </span>
+                </span>
+                <ChevronDown
+                  size={13}
+                  className={`text-[var(--faint)] transition-transform ${
+                    userOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {userOpen ? (
+                <div className="user-menu rise-in" role="menu">
+                  <div className="user-menu-head">
+                    <span className="user-avatar">{initials}</span>
+                    <div className="min-w-0">
+                      <div className="truncate text-[12px] font-semibold">{displayName}</div>
+                      <div className="faint truncate text-[10px]">
+                        {user?.session.expires_at
+                          ? `Session expires ${new Date(user.session.expires_at).toLocaleString()}`
+                          : user?.role ?? "Operator"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="user-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setUserOpen(false);
+                      navigate("/settings");
+                    }}
+                  >
+                    <UserRound size={14} /> Account settings
+                  </button>
+                  <button
+                    type="button"
+                    className="user-menu-item user-menu-item-danger"
+                    role="menuitem"
+                    onClick={() => void signOut()}
+                  >
+                    <LogOut size={14} /> Sign out
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
         </header>
 

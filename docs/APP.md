@@ -128,7 +128,11 @@ recorded in the audit table.
   `docker stats`/`inspect`. A single collector thread stores bounded
   snapshots/samples in `studio.db`, evaluates deterministic threshold rules
   into deduplicated alerts with explainable diagnostics, and never executes,
-  kills or modifies anything inside Oracle. See ADR-012.
+  kills or modifies anything inside Oracle. See ADR-012. Tablespace alerts
+  measure used space against the autoextend ceiling (`maxbytes`) when it is
+  known, so preallocated SYSTEM/SYSAUX datafiles near 100% of their current
+  allocation do not raise false CRITICAL alerts; the API exposes both
+  `usage_pct` (allocation fill) and `risk_pct` (risk against the ceiling).
 - **Read-only SQL** — `sqlglot` accepts exactly one `SELECT`/set operation,
   rejects row locks and `SELECT INTO`, and the connection additionally runs
   inside `SET TRANSACTION READ ONLY`.

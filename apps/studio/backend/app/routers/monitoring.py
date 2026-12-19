@@ -69,7 +69,8 @@ def monitoring_overview() -> dict[str, Any]:
 
     ts_warnings = [
         t for t in tablespaces.get("permanent", [])
-        if (t.get("usage_pct") or 0) >= float(
+        if (t.get("risk_pct") if t.get("risk_pct") is not None
+            else (t.get("usage_pct") or 0)) >= float(
             history.get_settings().get("ts_warn_pct", 75))
     ]
     host = resources.get("host") or {}
@@ -104,7 +105,11 @@ def monitoring_overview() -> dict[str, Any]:
         "tablespaces": {
             "warning_count": len(ts_warnings),
             "max_usage_pct": max(
-                (t.get("usage_pct") or 0 for t in tablespaces.get("permanent", [])),
+                (
+                    t.get("risk_pct") if t.get("risk_pct") is not None
+                    else (t.get("usage_pct") or 0)
+                    for t in tablespaces.get("permanent", [])
+                ),
                 default=None,
             ),
             "collected_at": (snaps.get("tablespaces") or {}).get("ts"),
@@ -253,7 +258,9 @@ def monitoring_tablespaces() -> dict[str, Any]:
     cfg = history.get_settings()
     for group in ("permanent", "temporary"):
         for t in data.get(group, []):
-            pct = t.get("usage_pct")
+            pct = t.get("risk_pct")
+            if pct is None:
+                pct = t.get("usage_pct")
             if pct is None:
                 t["status_level"] = "UNKNOWN"
             elif pct >= float(cfg["ts_crit_pct"]):

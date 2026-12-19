@@ -625,6 +625,7 @@ export interface MonitorTablespace {
   used_mb: number | null;
   free_mb: number | null;
   usage_pct: number | null;
+  risk_pct: number | null;
   autoext_count: number | null;
   max_mb: number | null;
   max_possible_mb: number | null;
@@ -802,4 +803,23 @@ export interface MonitorHistoryResponse {
   metric: string | null;
   points: { ts: string; value?: number | null; dims?: Record<string, unknown>; status?: string; data?: Record<string, unknown> }[];
   count: number;
+}
+
+export interface AuthSession {
+  created_at: string | null;
+  expires_at: string | null;
+  last_seen_at?: string | null;
+}
+
+export interface AuthUser {
+  username: string;
+  role: string;
+  session: AuthSession;
+}
+
+export interface AuthStatus {
+  configured: boolean;
+  username: string;
+  session_hours: number;
+  cookie_secure: boolean;
 }
